@@ -1,69 +1,263 @@
-import Image from "next/image";
+"use client";
 
-export default function Home() {
+import Link from "next/link";
+import {
+  Package,
+  UtensilsCrossed,
+  ReceiptText,
+  AlertTriangle,
+  ArrowRight,
+  MessageSquareHeart,
+  TrendingUp,
+} from "lucide-react";
+import { useSecukupnya } from "@/context/SecukupnyaContext";
+import {
+  formatRupiah,
+  formatNumber,
+  getGreetingByHour,
+  getTodayIndonesianDate,
+  getStockStatus,
+} from "@/lib/format";
+import StatusBadge from "@/components/ui/StatusBadge";
+import SalesChart from "@/components/dashboard/SalesChart";
+
+export default function BerandaPage() {
+  const {
+    ingredients,
+    recipes,
+    sales,
+    activities,
+    todayRevenue,
+    todayPortions,
+    chartData,
+  } = useSecukupnya();
+
+  const greeting = getGreetingByHour();
+  const todayDate = getTodayIndonesianDate();
+
+  const lowStockItems = ingredients
+    .map((item) => ({
+      ...item,
+      status: getStockStatus(item.stock, item.minStock),
+    }))
+    .filter((item) => item.status === "Menipis" || item.status === "Habis");
+
   return (
-    <div className="flex flex-col flex-1 items-center justify-center bg-zinc-50 font-sans dark:bg-black">
-      <main className="flex flex-1 w-full max-w-3xl flex-col items-center justify-between py-32 px-16 bg-white dark:bg-black sm:items-start">
-        <Image
-          className="dark:invert h-5 w-[100px]"
-          src="/next.svg"
-          alt="Next.js logo"
-          width={100}
-          height={20}
-          priority
-        />
-        <div className="flex flex-col items-center gap-6 text-center sm:items-start sm:text-left">
-          <h1 className="max-w-xs text-3xl font-semibold leading-10 tracking-tight text-black dark:text-zinc-50">
-            To get started, edit the{" "}
-            <code className="rounded bg-black/[.06] px-1.5 py-0.5 font-mono text-[0.9em] dark:bg-white/[.08]">
-              page.js
-            </code>{" "}
-            file.
+    <div className="space-y-6">
+      {/* Header Greeting */}
+      <header className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
+        <div>
+          <p className="text-sm font-medium text-[#566659]">{todayDate}</p>
+          <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#26352A] sm:text-3xl">
+            {greeting}, Ibu Sari
           </h1>
-          <p className="max-w-md text-lg leading-8 text-zinc-600 dark:text-zinc-400">
-            Looking for a starting point or more instructions? Head over to{" "}
-            <a
-              href="https://vercel.com/templates?framework=next.js&utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Templates
-            </a>{" "}
-            or the{" "}
-            <a
-              href="https://nextjs.org/learn?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-              className="font-medium text-zinc-950 dark:text-zinc-50"
-            >
-              Learning
-            </a>{" "}
-            center.
+          <p className="mt-1 text-sm text-[#566659]">
+            Pantau stok bahan, persiapan masak, dan penjualan Warung Ibu Sari hari ini.
           </p>
         </div>
-        <div className="flex flex-col gap-4 text-base font-medium sm:flex-row">
-          <a
-            className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-foreground px-5 text-background transition-colors hover:bg-[#383838] dark:hover:bg-[#ccc] md:w-[158px]"
-            href="https://vercel.com/new?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
+        <div className="flex flex-wrap gap-2">
+          <Link
+            href="/penjualan"
+            className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#405D46] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#334B38]"
           >
-            <Image
-              className="dark:invert h-[14px] w-4"
-              src="/vercel.svg"
-              alt="Vercel logomark"
-              width={16}
-              height={14}
-            />
-            Deploy Now
-          </a>
-          <a
-            className="flex h-12 w-full items-center justify-center rounded-full border border-solid border-black/[.08] px-5 transition-colors hover:border-transparent hover:bg-black/[.04] dark:border-white/[.145] dark:hover:bg-[#1a1a1a] md:w-[158px]"
-            href="https://nextjs.org/docs?utm_source=create-next-app&utm_medium=appdir-template-tw&utm_campaign=create-next-app"
-            target="_blank"
-            rel="noopener noreferrer"
-          >
-            Documentation
-          </a>
+            <ReceiptText className="h-4 w-4" />
+            Catat Penjualan
+          </Link>
         </div>
-      </main>
+      </header>
+
+      {/* AI Production Recommendation Card (Focal Point) */}
+      <section
+        aria-label="Rekomendasi Produksi AI"
+        className="rounded-2xl border border-[#405D46]/20 bg-[#405D46] p-5 text-white shadow-sm sm:p-6"
+      >
+        <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+          <div className="space-y-2">
+            <div className="inline-flex items-center gap-2 rounded-lg bg-white/12 px-2.5 py-1 text-xs font-semibold text-[#F3D98B]">
+              <TrendingUp className="h-3.5 w-3.5" />
+              Rekomendasi Produksi Hari Ini
+            </div>
+            <p className="max-w-2xl text-base font-medium leading-relaxed sm:text-lg">
+              &ldquo;Hari ini diperkirakan permintaan Ayam Geprek meningkat. Pertimbangkan menyiapkan 25 porsi.&rdquo;
+            </p>
+            <p className="text-xs text-white/80">
+              Estimasi kebutuhan ayam: 4,5 kg. Stok ayam saat ini tersedia 2,5 kg (perlu tambah 2 kg).
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <Link
+              href="/asisten"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-xl bg-[#F3D98B] px-4 py-2.5 text-sm font-semibold text-[#26352A] transition-colors hover:bg-[#ECD075]"
+            >
+              <MessageSquareHeart className="h-4 w-4" />
+              Diskusi di Asisten AI
+            </Link>
+            <Link
+              href="/resep"
+              className="inline-flex min-h-[44px] items-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-4 py-2.5 text-sm font-medium text-white transition-colors hover:bg-white/15"
+            >
+              Cek Resep
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          </div>
+        </div>
+      </section>
+
+      {/* Summary Cards */}
+      <section aria-label="Ringkasan Operasional" className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+        <Link
+          href="/penjualan"
+          className="group rounded-2xl border border-[#E3E7DE] bg-white p-5 transition-colors hover:border-[#64866A]"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium text-[#566659]">
+              Penjualan Hari Ini
+            </span>
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#64866A]/15 text-[#405D46]">
+              <ReceiptText className="h-4.5 w-4.5" />
+            </div>
+          </div>
+          <p className="mt-3 text-2xl font-bold tracking-tight text-[#26352A]">
+            {formatRupiah(todayRevenue)}
+          </p>
+          <p className="mt-1 text-xs text-[#566659]">
+            {sales.length} transaksi, {todayPortions} porsi terjual
+          </p>
+        </Link>
+
+        <Link
+          href="/stok"
+          className="group rounded-2xl border border-[#E3E7DE] bg-white p-5 transition-colors hover:border-[#64866A]"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium text-[#566659]">
+              Total Bahan Baku
+            </span>
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#F3D98B]/45 text-[#5A4407]">
+              <Package className="h-4.5 w-4.5" />
+            </div>
+          </div>
+          <p className="mt-3 text-2xl font-bold tracking-tight text-[#26352A]">
+            {ingredients.length} Jenis Bahan
+          </p>
+          <p className="mt-1 text-xs text-[#566659]">
+            {lowStockItems.length > 0
+              ? `${lowStockItems.length} bahan perlu perhatian`
+              : "Semua stok dalam kondisi aman"}
+          </p>
+        </Link>
+
+        <Link
+          href="/resep"
+          className="group rounded-2xl border border-[#E3E7DE] bg-white p-5 transition-colors hover:border-[#64866A]"
+        >
+          <div className="flex items-center justify-between">
+            <span className="text-sm font-medium text-[#566659]">
+              Daftar Menu Aktif
+            </span>
+            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[#64866A]/15 text-[#405D46]">
+              <UtensilsCrossed className="h-4.5 w-4.5" />
+            </div>
+          </div>
+          <p className="mt-3 text-2xl font-bold tracking-tight text-[#26352A]">
+            {recipes.length} Menu
+          </p>
+          <p className="mt-1 text-xs text-[#566659]">
+            Resep terhubung dengan harga bahan
+          </p>
+        </Link>
+      </section>
+
+      {/* Chart + Low Stock Alerts */}
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+        <section className="rounded-2xl border border-[#E3E7DE] bg-white p-5 lg:col-span-7">
+          <div className="mb-4 flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="text-base font-semibold text-[#26352A]">
+                Tren Pendapatan 7 Hari Terakhir
+              </h2>
+              <p className="text-xs text-[#566659]">
+                Perbandingan omzet harian untuk memperkirakan porsi masak besok
+              </p>
+            </div>
+            <Link
+              href="/penjualan"
+              className="text-xs font-semibold text-[#405D46] hover:underline"
+            >
+              Lihat detail
+            </Link>
+          </div>
+          <SalesChart data={chartData} />
+        </section>
+
+        <section className="rounded-2xl border border-[#E3E7DE] bg-white p-5 lg:col-span-5">
+          <div className="mb-4 flex items-center justify-between">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="h-4.5 w-4.5 text-[#B68914]" />
+              <h2 className="text-base font-semibold text-[#26352A]">
+                Peringatan Stok Bahan
+              </h2>
+            </div>
+            <Link
+              href="/stok"
+              className="text-xs font-semibold text-[#405D46] hover:underline"
+            >
+              Kelola Stok
+            </Link>
+          </div>
+
+          {lowStockItems.length === 0 ? (
+            <div className="rounded-xl bg-[#F8F8F3] p-4 text-sm text-[#566659]">
+              Semua bahan baku berada di atas batas minimum. Anda siap memasak hari ini.
+            </div>
+          ) : (
+            <ul className="space-y-2.5">
+              {lowStockItems.map((item) => (
+                <li
+                  key={item.id}
+                  className="flex items-center justify-between gap-3 rounded-xl border border-[#E3E7DE] bg-[#F8F8F3]/65 px-3.5 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-semibold text-[#26352A]">
+                      {item.name}
+                    </p>
+                    <p className="text-xs text-[#566659]">
+                      Sisa {formatNumber(item.stock)} {item.unit} (Min. {formatNumber(item.minStock)} {item.unit})
+                    </p>
+                  </div>
+                  <StatusBadge status={item.status} />
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
+      </div>
+
+      {/* Recent Activity */}
+      <section className="rounded-2xl border border-[#E3E7DE] bg-white p-5">
+        <div className="mb-4 flex items-center justify-between">
+          <h2 className="text-base font-semibold text-[#26352A]">
+            Aktivitas Terbaru
+          </h2>
+          <span className="text-xs text-[#566659]">Pembaruan operasional warung</span>
+        </div>
+        <ul className="divide-y divide-[#E3E7DE]">
+          {activities.slice(0, 5).map((act) => (
+            <li
+              key={act.id}
+              className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+            >
+              <div>
+                <p className="text-sm font-medium text-[#26352A]">{act.title}</p>
+                <p className="text-xs text-[#566659]">{act.detail}</p>
+              </div>
+              <span className="shrink-0 text-xs font-medium text-[#566659]">
+                {act.time}
+              </span>
+            </li>
+          ))}
+        </ul>
+      </section>
     </div>
   );
 }
