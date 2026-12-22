@@ -307,7 +307,7 @@ export const INITIAL_AI_MESSAGES = [
     id: "msg-welcome",
     role: "assistant",
     time: "07:00",
-    text: "Halo Ibu Sari. Saya sudah merangkum kondisi stok dan pola penjualan Warung Ibu Sari untuk hari ini. Ada yang ingin dicek sebelum mulai masak?",
+    text: "Halo! Saya sudah merangkum kondisi stok dan pola penjualan usaha Anda untuk hari ini. Ada yang ingin dicek sebelum mulai masak?",
   },
   {
     id: "msg-init-rec",

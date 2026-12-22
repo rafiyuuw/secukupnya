@@ -24,12 +24,16 @@ import SalesChart from "@/components/dashboard/SalesChart";
 export default function BerandaPage() {
   const {
     ingredients,
+    ingredientsLoading,
+    ingredientsError,
+    businessName,
     recipes,
     sales,
     activities,
     todayRevenue,
     todayPortions,
     chartData,
+    refreshIngredients,
   } = useSecukupnya();
 
   const greeting = getGreetingByHour();
@@ -49,10 +53,10 @@ export default function BerandaPage() {
         <div>
           <p className="text-sm font-medium text-[#566659]">{todayDate}</p>
           <h1 className="mt-1 text-2xl font-bold tracking-tight text-[#26352A] sm:text-3xl">
-            {greeting}, Ibu Sari
+            {greeting}, {businessName}
           </h1>
           <p className="mt-1 text-sm text-[#566659]">
-            Pantau stok bahan, persiapan masak, dan penjualan Warung Ibu Sari hari ini.
+            Pantau stok bahan, persiapan masak, dan penjualan {businessName} hari ini.
           </p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -75,7 +79,7 @@ export default function BerandaPage() {
           <div className="space-y-2">
             <div className="inline-flex items-center gap-2 rounded-lg bg-white/12 px-2.5 py-1 text-xs font-semibold text-[#F3D98B]">
               <TrendingUp className="h-3.5 w-3.5" />
-              Rekomendasi Produksi Hari Ini
+              Pratinjau Rekomendasi Produksi
             </div>
             <p className="max-w-2xl text-base font-medium leading-relaxed sm:text-lg">
               &ldquo;Hari ini diperkirakan permintaan Ayam Geprek meningkat. Pertimbangkan menyiapkan 25 porsi.&rdquo;
@@ -102,6 +106,33 @@ export default function BerandaPage() {
           </div>
         </div>
       </section>
+
+      {ingredientsError && (
+        <div
+          role="alert"
+          className="flex flex-col gap-3 rounded-2xl border border-[#D97970]/50 bg-[#D97970]/10 p-4 sm:flex-row sm:items-center sm:justify-between"
+        >
+          <div className="flex items-start gap-3">
+            <AlertTriangle className="mt-0.5 h-5 w-5 shrink-0 text-[#B84A40]" />
+            <div>
+              <p className="text-sm font-semibold text-[#8A2C24]">
+                Gagal memuat data stok
+              </p>
+              <p className="mt-0.5 text-xs text-[#8A2C24]/85">
+                {ingredientsError}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={refreshIngredients}
+            disabled={ingredientsLoading}
+            className="inline-flex min-h-[40px] shrink-0 items-center justify-center gap-2 rounded-xl bg-[#B84A40] px-4 py-2 text-xs font-semibold text-white hover:bg-[#9E3C33] disabled:opacity-60"
+          >
+            Coba Lagi
+          </button>
+        </div>
+      )}
 
       {/* Summary Cards */}
       <section aria-label="Ringkasan Operasional" className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -138,12 +169,18 @@ export default function BerandaPage() {
             </div>
           </div>
           <p className="mt-3 text-2xl font-bold tracking-tight text-[#26352A]">
-            {ingredients.length} Jenis Bahan
+            {ingredientsLoading && ingredients.length === 0
+              ? "Memuat..."
+              : `${ingredients.length} Jenis Bahan`}
           </p>
           <p className="mt-1 text-xs text-[#566659]">
-            {lowStockItems.length > 0
-              ? `${lowStockItems.length} bahan perlu perhatian`
-              : "Semua stok dalam kondisi aman"}
+            {ingredientsLoading && ingredients.length === 0
+              ? "Mengambil data stok terbaru"
+              : ingredientsError
+                ? "Data stok belum dapat dimuat"
+                : lowStockItems.length > 0
+                  ? `${lowStockItems.length} bahan perlu perhatian`
+                  : "Semua stok dalam kondisi aman"}
           </p>
         </Link>
 
@@ -206,7 +243,20 @@ export default function BerandaPage() {
             </Link>
           </div>
 
-          {lowStockItems.length === 0 ? (
+          {ingredientsLoading && ingredients.length === 0 ? (
+            <div className="space-y-2.5" aria-busy="true">
+              {[0, 1, 2].map((i) => (
+                <div
+                  key={i}
+                  className="h-14 animate-pulse rounded-xl bg-[#F8F8F3]"
+                />
+              ))}
+            </div>
+          ) : ingredientsError && ingredients.length === 0 ? (
+            <div className="rounded-xl bg-[#D97970]/10 p-4 text-sm text-[#8A2C24]">
+              Peringatan stok belum tersedia karena data gagal dimuat.
+            </div>
+          ) : lowStockItems.length === 0 ? (
             <div className="rounded-xl bg-[#F8F8F3] p-4 text-sm text-[#566659]">
               Semua bahan baku berada di atas batas minimum. Anda siap memasak hari ini.
             </div>
@@ -241,22 +291,28 @@ export default function BerandaPage() {
           </h2>
           <span className="text-xs text-[#566659]">Pembaruan operasional warung</span>
         </div>
-        <ul className="divide-y divide-[#E3E7DE]">
-          {activities.slice(0, 5).map((act) => (
-            <li
-              key={act.id}
-              className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
-            >
-              <div>
-                <p className="text-sm font-medium text-[#26352A]">{act.title}</p>
-                <p className="text-xs text-[#566659]">{act.detail}</p>
-              </div>
-              <span className="shrink-0 text-xs font-medium text-[#566659]">
-                {act.time}
-              </span>
-            </li>
-          ))}
-        </ul>
+        {activities.length === 0 ? (
+          <p className="rounded-xl bg-[#F8F8F3] p-4 text-sm text-[#566659]">
+            Belum ada aktivitas operasional yang tercatat.
+          </p>
+        ) : (
+          <ul className="divide-y divide-[#E3E7DE]">
+            {activities.slice(0, 5).map((act) => (
+              <li
+                key={act.id}
+                className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0 sm:flex-row sm:items-center sm:justify-between"
+              >
+                <div>
+                  <p className="text-sm font-medium text-[#26352A]">{act.title}</p>
+                  <p className="text-xs text-[#566659]">{act.detail}</p>
+                </div>
+                <span className="shrink-0 text-xs font-medium text-[#566659]">
+                  {act.time}
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
       </section>
     </div>
   );

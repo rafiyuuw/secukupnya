@@ -24,7 +24,7 @@ function getCurrentTime() {
 
 function buildDummyReply(
   promptText,
-  { ingredients, todayRevenue, todayPortions, salesCount }
+  { ingredients, todayRevenue, todayPortions, salesCount, businessName }
 ) {
   const q = promptText.toLowerCase();
 
@@ -92,7 +92,7 @@ function buildDummyReply(
     q.includes("penjualan")
   ) {
     return {
-      text: `Ringkasan penjualan Warung Ibu Sari:\n\n- Hari ini tercatat ${salesCount} transaksi (${todayPortions} porsi) dengan omzet ${formatRupiah(
+      text: `Ringkasan penjualan ${businessName}:\n\n- Hari ini tercatat ${salesCount} transaksi (${todayPortions} porsi) dengan omzet ${formatRupiah(
         todayRevenue
       )}.\n- Menu terlaris minggu ini adalah Ayam Geprek Sambal Bawang dan Nasi Goreng Kampung.\n- Hari Jumat dan Sabtu menunjukkan lonjakan porsi sekitar 30% dibanding awal pekan.`,
     };
@@ -116,6 +116,7 @@ function buildDummyReply(
 export default function AsistenAIPage() {
   const {
     ingredients,
+    businessName,
     todayRevenue,
     todayPortions,
     sales,
@@ -158,6 +159,7 @@ export default function AsistenAIPage() {
         todayRevenue,
         todayPortions,
         salesCount: sales.length,
+        businessName,
       });
       const aiMsg = {
         id: nextId("ai"),
@@ -230,6 +232,9 @@ export default function AsistenAIPage() {
             <p className="text-xs text-[#566659] sm:text-sm">
               Tanya perkiraan porsi masak, kebutuhan belanja, atau evaluasi penjualan warung.
             </p>
+            <span className="mt-1.5 inline-flex items-center rounded-lg bg-[#F3D98B]/45 px-2 py-0.5 text-[11px] font-semibold text-[#5A4407]">
+              Mode simulasi - belum terhubung ke model AI
+            </span>
           </div>
         </div>
       </header>

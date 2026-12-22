@@ -32,25 +32,37 @@ erDiagram
 |---|---|---|
 | `businesses` | Data profil usaha UMKM (root multi-tenant) | `id`, `name`, `business_type`, `address`, `owner_id` |
 | `business_members` | Keanggotaan user dalam usaha + role | `business_id`, `user_id`, `role` (`owner`, `admin`, `staff`) — UNIQUE `(business_id, user_id)` |
-| `raw_materials` | Master & stok bahan baku | `quantity` (`>= 0`), `unit`, `minimum_stock`, `purchase_price` (`>= 0`) |
+| `raw_materials` | Master & stok bahan baku | `quantity` (`>= 0`), `unit`, `minimum_stock`, `purchase_price` (`>= 0`), `is_active`, `archived_at` |
 | `products` | Menu/produk yang dijual | `selling_price` (`>= 0`), `is_active` |
 | `recipes` | Metadata resep untuk 1 produk | `product_id`, `servings` (`> 0`), `is_active` — partial unique index: maks 1 aktif per produk |
 | `recipe_ingredients` | Komposisi bahan (BOM) untuk resep | `quantity_required` (nullable agar tidak mengarang angka), `unit` |
 | `sales` | Header transaksi penjualan | `total_amount` (`>= 0`), `payment_method`, `sold_at` |
 | `sale_items` | Detail item transaksi (snapshot harga) | `quantity` (`> 0`), `unit_price`, `subtotal` |
-| `stock_movements` | Audit trail setiap perubahan stok | `movement_type` (`purchase`, `usage`, `adjustment`, `waste`), `quantity` (`> 0`), `reference_id`, `created_by` |
+| `stock_movements` | Audit trail setiap perubahan stok | `movement_type` (`purchase`, `usage`, `adjustment`, `waste`), `direction` (`in`, `out`), `quantity` (`> 0`), `reference_id`, `created_by` |
 | `agent_plans` | Rencana produksi & belanja dari AI Agent | `plan_date`, `status` (`draft`, `pending_approval`, `approved`, `rejected`, `completed`), `production_plan` (JSONB), `shopping_plan` (JSONB) |
 | `agent_actions` | Antrian persetujuan & log aksi AI Agent | `action_type`, `payload` (JSONB), `status` (`pending`, `approved`, `rejected`, `executed`, `failed`), `approved_by`, `approved_at`, `executed_at` |
 
 ## 3. File Migration
 
-Jalankan **berurutan** dari 001 sampai 005:
+Jalankan **berurutan** dari 001 sampai 007:
 
 1. `supabase/migrations/001_core_businesses.sql`
 2. `supabase/migrations/002_inventory_and_recipes.sql`
 3. `supabase/migrations/003_sales_and_stock_movements.sql`
 4. `supabase/migrations/004_agent_tables.sql`
 5. `supabase/migrations/005_rls_and_helpers.sql`
+6. `supabase/migrations/006_record_sale_rpc.sql`
+7. `supabase/migrations/007_stock_crud_rpc.sql` (additive: arsip bahan, arah pergerakan stok, RPC CRUD stok)
+
+### Catatan Migration 007 (Stock CRUD)
+
+- `raw_materials` mendapat kolom `is_active` dan `archived_at` (soft delete).
+- `stock_movements` mendapat kolom `direction` (`in`/`out`) agar tipe `adjustment` bisa dibedakan naik/turun; `quantity` tetap positif.
+- RPC atomik (SECURITY DEFINER, hanya untuk `authenticated`, dicek per `business_id` + role):
+  - `create_raw_material(...)` — insert bahan + catat `purchase` bila stok awal > 0.
+  - `update_raw_material(...)` — update bahan + catat `adjustment` bila jumlah stok berubah.
+  - `apply_stock_movement(...)` — catat `purchase`/`usage`/`waste`/`adjustment` dan ubah stok dalam satu transaksi; menolak stok negatif.
+  - `delete_raw_material(...)` — hapus permanen hanya jika belum ada histori dan belum dipakai resep; jika ada, bahan diarsipkan (`is_active = false`).
 
 ### Cara Menjalankan via Supabase Dashboard (Tanpa CLI)
 

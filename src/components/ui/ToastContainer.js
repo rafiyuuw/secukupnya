@@ -1,7 +1,7 @@
 "use client";
 
 import { useSecukupnya } from "@/context/SecukupnyaContext";
-import { CheckCircle2, Info, X } from "lucide-react";
+import { AlertTriangle, CheckCircle2, Info, X } from "lucide-react";
 
 export default function ToastContainer() {
   const { toasts, dismissToast } = useSecukupnya();
@@ -15,13 +15,21 @@ export default function ToastContainer() {
     >
       {toasts.map((toast) => {
         const isInfo = toast.tone === "info";
+        const isError = toast.tone === "error";
         return (
           <div
             key={toast.id}
-            className="pointer-events-auto flex items-center justify-between gap-3 rounded-xl border border-[#E3E7DE] bg-[#26352A] px-4 py-3 text-sm font-medium text-white shadow-lg"
+            role={isError ? "alert" : "status"}
+            className={`pointer-events-auto flex items-center justify-between gap-3 rounded-xl border px-4 py-3 text-sm font-medium text-white shadow-lg ${
+              isError
+                ? "border-[#B84A40] bg-[#8A2C24]"
+                : "border-[#E3E7DE] bg-[#26352A]"
+            }`}
           >
             <div className="flex items-center gap-2.5">
-              {isInfo ? (
+              {isError ? (
+                <AlertTriangle className="h-4 w-4 shrink-0 text-[#F3D98B]" />
+              ) : isInfo ? (
                 <Info className="h-4 w-4 shrink-0 text-[#F3D98B]" />
               ) : (
                 <CheckCircle2 className="h-4 w-4 shrink-0 text-[#97C49E]" />

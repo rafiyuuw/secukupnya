@@ -129,7 +129,12 @@ export default function ResepPage() {
 
   function handleAddIngredientToRecipe(e) {
     e.preventDefault();
-    if (!detailRecipe || !newIngId) return;
+    const ingredientId = newIngId || ingredients[0]?.id || "";
+    if (!detailRecipe) return;
+    if (!ingredientId) {
+      showToast("Tambahkan bahan baku terlebih dahulu di halaman Stok", "info");
+      return;
+    }
     const qty = Number(newIngQty);
     if (!qty || qty <= 0) {
       showToast("Jumlah kebutuhan bahan harus lebih dari 0", "info");
@@ -137,14 +142,16 @@ export default function ResepPage() {
     }
 
     const existing = detailRecipe.ingredients || [];
-    const alreadyExists = existing.some((item) => item.ingredientId === newIngId);
+    const alreadyExists = existing.some(
+      (item) => item.ingredientId === ingredientId
+    );
     const updatedIngredients = alreadyExists
       ? existing.map((item) =>
-          item.ingredientId === newIngId
+          item.ingredientId === ingredientId
             ? { ...item, qty: Number((item.qty + qty).toFixed(3)) }
             : item
         )
-      : [...existing, { ingredientId: newIngId, qty }];
+      : [...existing, { ingredientId, qty }];
 
     updateRecipe(detailRecipe.id, { ingredients: updatedIngredients });
     setNewIngQty("");
@@ -163,7 +170,7 @@ export default function ResepPage() {
       {/* Header */}
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#26352A]">
+          <h1 className="text-2xl font-bold tracking-tight text-[#26352A] sm:text-3xl">
             Resep &amp; Menu
           </h1>
           <p className="mt-1 text-sm text-[#566659]">
@@ -402,36 +409,43 @@ export default function ResepPage() {
               <h3 className="mb-3 text-sm font-semibold text-[#26352A]">
                 Tambah Bahan ke Resep
               </h3>
-              <div className="flex flex-col gap-3 sm:flex-row">
-                <select
-                  value={newIngId}
-                  onChange={(e) => setNewIngId(e.target.value)}
-                  aria-label="Pilih bahan baku"
-                  className="min-h-[44px] flex-1 rounded-xl border border-[#E3E7DE] bg-white px-3 py-2 text-sm text-[#26352A] focus:border-[#405D46] focus:outline-none"
-                >
-                  {ingredients.map((ing) => (
-                    <option key={ing.id} value={ing.id}>
-                      {ing.name} ({ing.unit})
-                    </option>
-                  ))}
-                </select>
-                <input
-                  type="number"
-                  step="0.005"
-                  min="0.001"
-                  value={newIngQty}
-                  onChange={(e) => setNewIngQty(e.target.value)}
-                  placeholder="Takaran (mis. 0.15)"
-                  aria-label="Takaran per porsi"
-                  className="min-h-[44px] rounded-xl border border-[#E3E7DE] bg-white px-3 py-2 text-sm text-[#26352A] focus:border-[#405D46] focus:outline-none sm:w-40"
-                />
-                <button
-                  type="submit"
-                  className="min-h-[44px] rounded-xl bg-[#405D46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#334B38]"
-                >
-                  Tambahkan
-                </button>
-              </div>
+              {ingredients.length === 0 ? (
+                <p className="rounded-xl border border-dashed border-[#CBD3C7] bg-white p-3.5 text-sm text-[#566659]">
+                  Belum ada bahan baku. Tambahkan bahan di halaman Stok terlebih
+                  dahulu sebelum menyusun resep.
+                </p>
+              ) : (
+                <div className="flex flex-col gap-3 sm:flex-row">
+                  <select
+                    value={newIngId || ingredients[0]?.id || ""}
+                    onChange={(e) => setNewIngId(e.target.value)}
+                    aria-label="Pilih bahan baku"
+                    className="min-h-[44px] flex-1 rounded-xl border border-[#E3E7DE] bg-white px-3 py-2 text-sm text-[#26352A] focus:border-[#405D46] focus:outline-none"
+                  >
+                    {ingredients.map((ing) => (
+                      <option key={ing.id} value={ing.id}>
+                        {ing.name} ({ing.unit})
+                      </option>
+                    ))}
+                  </select>
+                  <input
+                    type="number"
+                    step="0.005"
+                    min="0.001"
+                    value={newIngQty}
+                    onChange={(e) => setNewIngQty(e.target.value)}
+                    placeholder={`Takaran (${ingredients[0]?.unit || "satuan"})`}
+                    aria-label="Takaran per porsi"
+                    className="min-h-[44px] rounded-xl border border-[#E3E7DE] bg-white px-3 py-2 text-sm text-[#26352A] focus:border-[#405D46] focus:outline-none sm:w-44"
+                  />
+                  <button
+                    type="submit"
+                    className="min-h-[44px] rounded-xl bg-[#405D46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#334B38]"
+                  >
+                    Tambahkan
+                  </button>
+                </div>
+              )}
             </form>
           </div>
         )}

@@ -1,8 +1,15 @@
 "use client";
 
-import { createContext, useContext, useState, useCallback, useMemo } from "react";
 import {
-  INITIAL_INGREDIENTS,
+  createContext,
+  useContext,
+  useState,
+  useCallback,
+  useMemo,
+  useEffect,
+} from "react";
+import { usePathname } from "next/navigation";
+import {
   INITIAL_RECIPES,
   INITIAL_SALES,
   INITIAL_ACTIVITIES,
@@ -12,8 +19,25 @@ import { formatRupiah } from "@/lib/format";
 
 const SecukupnyaContext = createContext(null);
 
+async function readJson(res) {
+  const json = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const error = new Error(json.error || "Terjadi kesalahan. Silakan coba lagi.");
+    error.fields = json.fields || null;
+    error.status = res.status;
+    throw error;
+  }
+  return json;
+}
+
 export function SecukupnyaProvider({ children }) {
-  const [ingredients, setIngredients] = useState(INITIAL_INGREDIENTS);
+  const pathname = usePathname();
+  const isAuthPage =
+    pathname === "/login" || Boolean(pathname?.startsWith("/auth"));
+  const [ingredients, setIngredients] = useState([]);
+  const [ingredientsLoading, setIngredientsLoading] = useState(true);
+  const [ingredientsError, setIngredientsError] = useState("");
+  const [businessName, setBusinessName] = useState("Usaha Anda");
   const [recipes, setRecipes] = useState(INITIAL_RECIPES);
   const [sales, setSales] = useState(INITIAL_SALES);
   const [activities, setActivities] = useState(INITIAL_ACTIVITIES);
@@ -48,67 +72,185 @@ export function SecukupnyaProvider({ children }) {
     ]);
   }, []);
 
-  // Ingredient CRUD
+  const loadIngredients = useCallback(async () => {
+    const res = await fetch("/api/raw-materials", { cache: "no-store" });
+    return readJson(res);
+  }, []);
+
+  const refreshIngredients = useCallback(async () => {
+    setIngredientsLoading(true);
+    try {
+      const json = await loadIngredients();
+      setIngredients(json.materials || []);
+      if (json.businessName) setBusinessName(json.businessName);
+      setIngredientsError("");
+    } catch (err) {
+      setIngredientsError(err.message || "Gagal memuat data stok bahan baku.");
+    } finally {
+      setIngredientsLoading(false);
+    }
+  }, [loadIngredients]);
+
+  useEffect(() => {
+    let cancelled = false;
+
+    async function loadInitial() {
+      await Promise.resolve();
+      if (cancelled) return;
+
+      if (isAuthPage) {
+        setIngredients([]);
+        setIngredientsError("");
+        setBusinessName("Usaha Anda");
+        setIngredientsLoading(false);
+        return;
+      }
+
+      setIngredientsLoading(true);
+      try {
+        const json = await loadIngredients();
+        if (cancelled) return;
+        setIngredients(json.materials || []);
+        if (json.businessName) setBusinessName(json.businessName);
+        setIngredientsError("");
+      } catch (err) {
+        if (cancelled) return;
+        if (err.status === 401) setIngredients([]);
+        setIngredientsError(err.message || "Gagal memuat data stok bahan baku.");
+      } finally {
+        if (!cancelled) setIngredientsLoading(false);
+      }
+    }
+
+    loadInitial();
+    return () => {
+      cancelled = true;
+    };
+  }, [isAuthPage, loadIngredients]);
+
   const addIngredient = useCallback(
-    (data) => {
-      const newItem = {
-        ...data,
-        id: `ing-${Date.now()}`,
-        stock: Number(data.stock) || 0,
-        minStock: Number(data.minStock) || 0,
-        buyPrice: Number(data.buyPrice) || 0,
-        updatedAt: new Date().toISOString(),
-      };
-      setIngredients((prev) => [newItem, ...prev]);
-      logActivity(
-        `Tambah bahan ${newItem.name}`,
-        `${newItem.stock} ${newItem.unit} ditambahkan ke stok`,
-        "stock"
-      );
-      showToast(`${newItem.name} berhasil ditambahkan`);
+    async (data) => {
+      try {
+        const res = await fetch("/api/raw-materials", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(data),
+        });
+        const json = await readJson(res);
+        await refreshIngredients();
+        logActivity(
+          `Tambah bahan ${data.name}`,
+          `${data.stock} ${data.unit} ditambahkan ke stok`,
+          "stock"
+        );
+        showToast(`${data.name} berhasil ditambahkan`);
+        return json;
+      } catch (err) {
+        showToast(err.message || "Gagal menambah bahan baku.", "error");
+        throw err;
+      }
     },
-    [logActivity, showToast]
+    [refreshIngredients, logActivity, showToast]
   );
 
   const updateIngredient = useCallback(
-    (id, updates) => {
-      setIngredients((prev) =>
-        prev.map((item) =>
-          item.id === id
-            ? {
-                ...item,
-                ...updates,
-                stock: Number(updates.stock ?? item.stock),
-                minStock: Number(updates.minStock ?? item.minStock),
-                buyPrice: Number(updates.buyPrice ?? item.buyPrice),
-                updatedAt: new Date().toISOString(),
-              }
-            : item
-        )
-      );
-      logActivity(
-        `Perbarui stok ${updates.name || "bahan"}`,
-        `Stok kini ${updates.stock} ${updates.unit || ""}`.trim(),
-        "stock"
-      );
-      showToast("Data bahan baku diperbarui");
+    async (id, updates) => {
+      try {
+        const res = await fetch(`/api/raw-materials/${id}`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(updates),
+        });
+        const json = await readJson(res);
+        await refreshIngredients();
+        logActivity(
+          `Perbarui stok ${updates.name || "bahan"}`,
+          `Stok kini ${updates.stock} ${updates.unit || ""}`.trim(),
+          "stock"
+        );
+        showToast("Data bahan baku diperbarui");
+        return json;
+      } catch (err) {
+        showToast(err.message || "Gagal memperbarui bahan baku.", "error");
+        throw err;
+      }
     },
-    [logActivity, showToast]
+    [refreshIngredients, logActivity, showToast]
   );
 
   const deleteIngredient = useCallback(
-    (id) => {
-      const target = ingredients.find((i) => i.id === id);
-      setIngredients((prev) => prev.filter((item) => item.id !== id));
-      if (target) {
-        logActivity(`Hapus bahan ${target.name}`, "Dihapus dari daftar stok", "alert");
-        showToast(`${target.name} dihapus dari stok`, "info");
+    async (id) => {
+      const target = ingredients.find((item) => item.id === id);
+      try {
+        const res = await fetch(`/api/raw-materials/${id}`, {
+          method: "DELETE",
+        });
+        const json = await readJson(res);
+        await refreshIngredients();
+        if (target) {
+          const archived = json.mode === "archived";
+          logActivity(
+            archived
+              ? `Arsipkan bahan ${target.name}`
+              : `Hapus bahan ${target.name}`,
+            archived
+              ? "Bahan dinonaktifkan agar riwayat stok tetap aman"
+              : "Dihapus dari daftar stok",
+            archived ? "info" : "alert"
+          );
+          showToast(
+            archived
+              ? `${target.name} diarsipkan (riwayat stok dipertahankan)`
+              : `${target.name} dihapus dari stok`,
+            archived ? "info" : "success"
+          );
+        }
+        return json;
+      } catch (err) {
+        showToast(err.message || "Gagal menghapus bahan baku.", "error");
+        throw err;
       }
     },
-    [ingredients, logActivity, showToast]
+    [ingredients, refreshIngredients, logActivity, showToast]
   );
 
-  // Recipe CRUD
+  const applyMovement = useCallback(
+    async (materialId, payload) => {
+      const target = ingredients.find((item) => item.id === materialId);
+      try {
+        const res = await fetch(`/api/raw-materials/${materialId}/movements`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        const json = await readJson(res);
+        await refreshIngredients();
+        if (target) {
+          logActivity(
+            `Pergerakan stok ${target.name}`,
+            `${payload.type} ${payload.quantity} ${target.unit}`,
+            "stock"
+          );
+        }
+        showToast("Pergerakan stok berhasil dicatat");
+        return json;
+      } catch (err) {
+        showToast(err.message || "Gagal mencatat pergerakan stok.", "error");
+        throw err;
+      }
+    },
+    [ingredients, refreshIngredients, logActivity, showToast]
+  );
+
+  const fetchMovements = useCallback(async (materialId) => {
+    const res = await fetch(`/api/raw-materials/${materialId}/movements`, {
+      cache: "no-store",
+    });
+    const json = await readJson(res);
+    return json.movements || [];
+  }, []);
+
+  // Recipe CRUD (still mock-backed; to be migrated in the next phase)
   const addRecipe = useCallback(
     (data) => {
       const newRecipe = {
@@ -157,9 +299,9 @@ export function SecukupnyaProvider({ children }) {
     [recipes, showToast]
   );
 
-  // Sales CRUD (optionally deducts ingredients from stock)
+  // Sales (still mock-backed; to be migrated in the next phase)
   const addSale = useCallback(
-    ({ recipeId, portions, note, deductStock = true }) => {
+    ({ recipeId, portions, note }) => {
       const recipe = recipes.find((r) => r.id === recipeId);
       if (!recipe) return;
 
@@ -183,27 +325,9 @@ export function SecukupnyaProvider({ children }) {
 
       setSales((prev) => [newSale, ...prev]);
 
-      if (deductStock && recipe.ingredients?.length) {
-        setIngredients((prev) =>
-          prev.map((ing) => {
-            const usage = recipe.ingredients.find((ri) => ri.ingredientId === ing.id);
-            if (!usage) return ing;
-            const nextStock = Math.max(
-              0,
-              Number((ing.stock - usage.qty * qty).toFixed(2))
-            );
-            return {
-              ...ing,
-              stock: nextStock,
-              updatedAt: new Date().toISOString(),
-            };
-          })
-        );
-      }
-
       logActivity(
         `Penjualan ${qty} porsi ${recipe.name}`,
-        `${formatRupiah(totalPrice)}${deductStock ? ", stok bahan disesuaikan" : ""}`,
+        `${formatRupiah(totalPrice)} dicatat ke transaksi hari ini`,
         "sale"
       );
       showToast(`Penjualan ${recipe.name} (${qty} porsi) dicatat`);
@@ -219,7 +343,6 @@ export function SecukupnyaProvider({ children }) {
     [showToast]
   );
 
-  // Computed metrics for dashboard & charts
   const todayRevenue = useMemo(
     () => sales.reduce((sum, s) => sum + s.totalPrice, 0),
     [sales]
@@ -240,6 +363,9 @@ export function SecukupnyaProvider({ children }) {
 
   const value = {
     ingredients,
+    ingredientsLoading,
+    ingredientsError,
+    businessName,
     recipes,
     sales,
     activities,
@@ -250,9 +376,12 @@ export function SecukupnyaProvider({ children }) {
     showToast,
     dismissToast,
     logActivity,
+    refreshIngredients,
     addIngredient,
     updateIngredient,
     deleteIngredient,
+    applyMovement,
+    fetchMovements,
     addRecipe,
     updateRecipe,
     deleteRecipe,

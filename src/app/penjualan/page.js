@@ -16,6 +16,7 @@ export default function PenjualanPage() {
     todayPortions,
     addSale,
     deleteSale,
+    showToast,
   } = useSecukupnya();
 
   const [search, setSearch] = useState("");
@@ -25,7 +26,6 @@ export default function PenjualanPage() {
   );
   const [portions, setPortions] = useState(1);
   const [note, setNote] = useState("");
-  const [deductStock, setDeductStock] = useState(true);
 
   const [deleteTarget, setDeleteTarget] = useState(null);
 
@@ -47,10 +47,13 @@ export default function PenjualanPage() {
   const previewTotal = selectedRecipe ? selectedRecipe.sellPrice * portions : 0;
 
   function openNewSaleModal() {
+    if (recipes.length === 0) {
+      showToast("Belum ada menu yang bisa dijual. Tambahkan menu di halaman Resep.", "info");
+      return;
+    }
     setSelectedRecipeId(recipes[0]?.id || "");
     setPortions(1);
     setNote("");
-    setDeductStock(true);
     setModalOpen(true);
   }
 
@@ -61,7 +64,6 @@ export default function PenjualanPage() {
       recipeId: selectedRecipe.id,
       portions,
       note,
-      deductStock,
     });
     setModalOpen(false);
   }
@@ -71,7 +73,7 @@ export default function PenjualanPage() {
       {/* Header */}
       <header className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight text-[#26352A]">
+          <h1 className="text-2xl font-bold tracking-tight text-[#26352A] sm:text-3xl">
             Catatan Penjualan
           </h1>
           <p className="mt-1 text-sm text-[#566659]">
@@ -81,7 +83,9 @@ export default function PenjualanPage() {
         <button
           type="button"
           onClick={openNewSaleModal}
-          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#405D46] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#334B38]"
+          disabled={recipes.length === 0}
+          title={recipes.length === 0 ? "Tambahkan menu terlebih dahulu" : undefined}
+          className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#405D46] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#334B38] disabled:cursor-not-allowed disabled:opacity-60"
         >
           <Plus className="h-4 w-4" />
           Catat Penjualan Baru
@@ -132,10 +136,35 @@ export default function PenjualanPage() {
       {filteredSales.length === 0 ? (
         <EmptyState
           icon={ReceiptText}
-          title="Belum ada transaksi tercatat"
-          description="Catat penjualan pertama hari ini untuk mulai memantau omzet dan pemakaian bahan."
-          actionLabel="Catat Penjualan Baru"
-          onAction={openNewSaleModal}
+          title={
+            search.trim()
+              ? "Transaksi tidak ditemukan"
+              : "Belum ada transaksi tercatat"
+          }
+          description={
+            search.trim()
+              ? `Tidak ada transaksi yang cocok dengan pencarian "${search.trim()}".`
+              : "Catat penjualan pertama hari ini untuk mulai memantau omzet dan pemakaian bahan."
+          }
+          actionLabel={
+            search.trim()
+              ? "Reset Pencarian"
+              : recipes.length === 0
+                ? "Tambah Menu Dulu"
+                : "Catat Penjualan Baru"
+          }
+          onAction={() => {
+            if (search.trim()) {
+              setSearch("");
+            } else if (recipes.length === 0) {
+              showToast(
+                "Tambahkan menu di halaman Resep sebelum mencatat penjualan.",
+                "info"
+              );
+            } else {
+              openNewSaleModal();
+            }
+          }}
         />
       ) : (
         <>
@@ -311,18 +340,6 @@ export default function PenjualanPage() {
             />
           </div>
 
-          <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-[#E3E7DE] bg-[#F8F8F3]/70 p-3.5">
-            <input
-              type="checkbox"
-              checked={deductStock}
-              onChange={(e) => setDeductStock(e.target.checked)}
-              className="h-4 w-4 rounded accent-[#405D46]"
-            />
-            <span className="text-xs leading-snug text-[#26352A]">
-              Kurangi stok bahan baku otomatis sesuai takaran resep
-            </span>
-          </label>
-
           <div className="flex items-center justify-between rounded-xl bg-[#405D46]/10 px-4 py-3">
             <span className="text-sm font-medium text-[#26352A]">
               Total Harga
@@ -342,7 +359,8 @@ export default function PenjualanPage() {
             </button>
             <button
               type="submit"
-              className="min-h-[44px] rounded-xl bg-[#405D46] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#334B38]"
+              disabled={!selectedRecipe}
+              className="min-h-[44px] rounded-xl bg-[#405D46] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#334B38] disabled:cursor-not-allowed disabled:opacity-60"
             >
               Simpan Transaksi
             </button>

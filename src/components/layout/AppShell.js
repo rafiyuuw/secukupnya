@@ -1,17 +1,22 @@
 "use client";
 
+import { useState } from "react";
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   Package,
   UtensilsCrossed,
   ReceiptText,
   MessageSquareHeart,
+  Settings,
+  LogOut,
 } from "lucide-react";
 import ToastContainer from "@/components/ui/ToastContainer";
+import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import { useSecukupnya } from "@/context/SecukupnyaContext";
 import { getStockStatus } from "@/lib/format";
+import { createClient } from "@/utils/supabase/client";
 
 const NAV_ITEMS = [
   { href: "/", label: "Beranda", icon: LayoutDashboard },
@@ -19,6 +24,7 @@ const NAV_ITEMS = [
   { href: "/resep", label: "Resep", icon: UtensilsCrossed },
   { href: "/penjualan", label: "Penjualan", icon: ReceiptText },
   { href: "/asisten", label: "Asisten AI", icon: MessageSquareHeart },
+  { href: "/pengaturan", label: "Pengaturan", icon: Settings },
 ];
 
 function SecukupnyaLogo() {
@@ -51,7 +57,37 @@ function SecukupnyaLogo() {
 
 export default function AppShell({ children }) {
   const pathname = usePathname();
-  const { ingredients } = useSecukupnya();
+  const router = useRouter();
+  const { ingredients, businessName, showToast } = useSecukupnya();
+  const [logoutOpen, setLogoutOpen] = useState(false);
+
+  const isLoginPage = pathname === "/login";
+
+  async function handleLogoutConfirm() {
+    try {
+      const supabase = createClient();
+      const { error } = await supabase.auth.signOut();
+      if (error) throw error;
+      setLogoutOpen(false);
+      router.replace("/login");
+      router.refresh();
+    } catch (err) {
+      showToast(
+        err?.message || "Gagal keluar dari akun. Silakan coba lagi.",
+        "error"
+      );
+      throw err;
+    }
+  }
+
+  if (isLoginPage) {
+    return (
+      <>
+        {children}
+        <ToastContainer />
+      </>
+    );
+  }
 
   const alertCount = ingredients.filter((item) => {
     const status = getStockStatus(item.stock, item.minStock);
@@ -86,6 +122,7 @@ export default function AppShell({ children }) {
                   <Link
                     key={item.href}
                     href={item.href}
+                    aria-current={isActive ? "page" : undefined}
                     className={`flex min-h-[44px] items-center justify-between rounded-xl px-3.5 py-2.5 text-sm font-medium transition-colors ${
                       isActive
                         ? "bg-[#405D46] text-white"
@@ -124,42 +161,73 @@ export default function AppShell({ children }) {
             </div>
             <div className="flex items-center gap-3 rounded-xl px-2 py-1.5">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#64866A]/20 text-xs font-bold text-[#405D46]">
-                IS
+                {businessName?.trim()?.slice(0, 2).toUpperCase() || "SU"}
               </div>
-              <div className="min-w-0">
+              <Link
+                href="/pengaturan"
+                className="min-w-0 flex-1 rounded-lg py-0.5 hover:opacity-80"
+              >
                 <p className="truncate text-sm font-semibold text-[#26352A]">
-                  Warung Ibu Sari
+                  {businessName}
                 </p>
                 <p className="truncate text-xs text-[#566659]">
                   Pemilik Usaha
                 </p>
-              </div>
+              </Link>
+              <button
+                type="button"
+                onClick={() => setLogoutOpen(true)}
+                aria-label="Keluar dari akun"
+                title="Keluar"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[#566659] transition-colors hover:bg-[#F8F8F3] hover:text-[#B84A40]"
+              >
+                <LogOut className="h-4 w-4" />
+              </button>
             </div>
           </div>
         </div>
       </aside>
 
       {/* Mobile Top Header */}
-      <header className="sticky top-0 z-30 flex items-center justify-between border-b border-[#E3E7DE] bg-white px-4 py-3 md:hidden">
-        <Link href="/" className="flex items-center gap-2.5">
+      <header className="sticky top-0 z-30 flex items-center justify-between gap-2 border-b border-[#E3E7DE] bg-white px-4 py-3 md:hidden">
+        <Link href="/" className="flex min-w-0 items-center gap-2.5">
           <SecukupnyaLogo />
-          <div>
+          <div className="min-w-0">
             <p className="text-sm font-bold leading-tight text-[#26352A]">
               Secukupnya
             </p>
-            <p className="text-[11px] text-[#566659]">Warung Ibu Sari</p>
+            <p className="truncate text-[11px] text-[#566659]">{businessName}</p>
           </div>
         </Link>
-        <Link
-          href="/penjualan"
-          className="inline-flex min-h-[40px] items-center rounded-xl bg-[#405D46] px-3.5 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#334B38]"
-        >
-          + Catat Jual
-        </Link>
+        <div className="flex shrink-0 items-center gap-1">
+          <Link
+            href="/penjualan"
+            className="inline-flex min-h-[40px] items-center rounded-xl bg-[#405D46] px-3 py-2 text-xs font-semibold text-white transition-colors hover:bg-[#334B38]"
+          >
+            + Catat Jual
+          </Link>
+          <Link
+            href="/pengaturan"
+            aria-label="Buka pengaturan"
+            title="Pengaturan"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-[#566659] transition-colors hover:bg-[#F8F8F3] hover:text-[#26352A]"
+          >
+            <Settings className="h-4 w-4" />
+          </Link>
+          <button
+            type="button"
+            onClick={() => setLogoutOpen(true)}
+            aria-label="Keluar dari akun"
+            title="Keluar"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-[#566659] transition-colors hover:bg-[#F8F8F3] hover:text-[#B84A40]"
+          >
+            <LogOut className="h-4 w-4" />
+          </button>
+        </div>
       </header>
 
       {/* Main Content */}
-      <main className="flex-1 pb-24 md:pb-10">
+      <main className="min-w-0 flex-1 pb-24 md:pb-10">
         <div className="mx-auto w-full max-w-6xl px-4 py-5 sm:px-6 md:px-8 md:py-8">
           {children}
         </div>
@@ -170,7 +238,7 @@ export default function AppShell({ children }) {
         aria-label="Navigasi Bawah"
         className="fixed inset-x-0 bottom-0 z-40 border-t border-[#E3E7DE] bg-white md:hidden"
       >
-        <div className="grid grid-cols-5">
+        <div className="grid grid-cols-6">
           {NAV_ITEMS.map((item) => {
             const Icon = item.icon;
             const isActive =
@@ -182,13 +250,14 @@ export default function AppShell({ children }) {
               <Link
                 key={item.href}
                 href={item.href}
-                className={`relative flex min-h-[58px] flex-col items-center justify-center gap-1 px-1 py-2 text-[11px] font-medium transition-colors ${
+                aria-current={isActive ? "page" : undefined}
+                className={`relative flex min-h-[58px] flex-col items-center justify-center gap-1 px-0.5 py-2 text-[10px] font-medium transition-colors sm:text-[11px] ${
                   isActive ? "text-[#405D46]" : "text-[#566659]"
                 }`}
               >
                 {isActive && (
                   <span
-                    className="absolute top-0 h-0.5 w-8 rounded-b-full bg-[#405D46]"
+                    className="absolute top-0 h-0.5 w-7 rounded-b-full bg-[#405D46]"
                     aria-hidden="true"
                   />
                 )}
@@ -204,12 +273,22 @@ export default function AppShell({ children }) {
                     </span>
                   )}
                 </div>
-                <span className="truncate">{item.label}</span>
+                <span className="max-w-full truncate">{item.label}</span>
               </Link>
             );
           })}
         </div>
       </nav>
+
+      <ConfirmDialog
+        open={logoutOpen}
+        onClose={() => setLogoutOpen(false)}
+        onConfirm={handleLogoutConfirm}
+        title="Keluar dari Akun"
+        description="Apakah Anda yakin ingin keluar? Anda perlu masuk kembali untuk mengakses data usaha."
+        confirmLabel="Ya, Keluar"
+        cancelLabel="Batal"
+      />
 
       <ToastContainer />
     </div>
