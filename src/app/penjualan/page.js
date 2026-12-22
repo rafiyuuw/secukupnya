@@ -1,71 +1,209 @@
 "use client";
 
-import { useState, useMemo } from "react";
-import { Plus, Minus, ReceiptText, Trash2, Search } from "lucide-react";
+import { useState, useMemo, useEffect, useCallback } from "react";
+import Link from "next/link";
+import {
+  Plus,
+  Minus,
+  ReceiptText,
+  Search,
+  Loader2,
+  AlertTriangle,
+} from "lucide-react";
 import { useSecukupnya } from "@/context/SecukupnyaContext";
 import { formatRupiah } from "@/lib/format";
 import Modal from "@/components/ui/Modal";
-import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import EmptyState from "@/components/ui/EmptyState";
 
+const PAYMENT_OPTIONS = [
+  { value: "cash", label: "Tunai" },
+  { value: "qris", label: "QRIS" },
+  { value: "transfer", label: "Transfer" },
+  { value: "debit", label: "Debit" },
+];
+
+const PAYMENT_LABELS = {
+  cash: "Tunai",
+  qris: "QRIS",
+  transfer: "Transfer",
+  debit: "Debit",
+  other: "Lainnya",
+};
+
+function formatSaleTimeWib(isoString) {
+  if (!isoString) return "-";
+  const date = new Date(isoString);
+  if (Number.isNaN(date.getTime())) return "-";
+  return new Intl.DateTimeFormat("id-ID", {
+    timeZone: "Asia/Jakarta",
+    day: "numeric",
+    month: "short",
+    hour: "2-digit",
+    minute: "2-digit",
+  }).format(date);
+}
+
+function summarizeSaleItems(sale) {
+  if (!sale?.items?.length) return "Transaksi";
+  if (sale.items.length === 1) return sale.items[0].product_name;
+  return `${sale.items[0].product_name} (+${sale.items.length - 1} menu lain)`;
+}
+
 export default function PenjualanPage() {
-  const {
-    recipes,
-    sales,
-    todayRevenue,
-    todayPortions,
-    addSale,
-    deleteSale,
-    showToast,
-  } = useSecukupnya();
+  const { showToast, refreshIngredients } = useSecukupnya();
+
+  const [products, setProducts] = useState([]);
+  const [sales, setSales] = useState([]);
+  const [summaryToday, setSummaryToday] = useState({
+    revenue: 0,
+    transactions: 0,
+    portions: 0,
+  });
+  const [weeklySeries, setWeeklySeries] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   const [search, setSearch] = useState("");
   const [modalOpen, setModalOpen] = useState(false);
-  const [selectedRecipeId, setSelectedRecipeId] = useState(
-    recipes[0]?.id || ""
-  );
+  const [selectedProductId, setSelectedProductId] = useState("");
   const [portions, setPortions] = useState(1);
+  const [paymentMethod, setPaymentMethod] = useState("cash");
   const [note, setNote] = useState("");
+  const [submitting, setSubmitting] = useState(false);
+  const [submitError, setSubmitError] = useState("");
 
-  const [deleteTarget, setDeleteTarget] = useState(null);
+  const refreshData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [productsRes, salesRes] = await Promise.all([
+        fetch("/api/products", { cache: "no-store" }),
+        fetch("/api/sales", { cache: "no-store" }),
+      ]);
+      const [productsJson, salesJson] = await Promise.all([
+        productsRes.json().catch(() => ({})),
+        salesRes.json().catch(() => ({})),
+      ]);
+      if (!productsRes.ok) {
+        throw new Error(productsJson.error || "Gagal memuat daftar menu.");
+      }
+      if (!salesRes.ok) {
+        throw new Error(salesJson.error || "Gagal memuat data penjualan.");
+      }
+
+      setProducts(productsJson.products || []);
+      setSales(salesJson.sales || []);
+      setSummaryToday(
+        salesJson.summaryToday || { revenue: 0, transactions: 0, portions: 0 }
+      );
+      setWeeklySeries(salesJson.weeklySeries || []);
+      setLoadError("");
+    } catch (error) {
+      setLoadError(error.message || "Gagal memuat data penjualan.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      await Promise.resolve();
+      if (!cancelled) await refreshData();
+    }
+    load();
+    return () => {
+      cancelled = true;
+    };
+  }, [refreshData]);
 
   const filteredSales = useMemo(() => {
     const q = search.trim().toLowerCase();
     if (!q) return sales;
-    return sales.filter(
-      (s) =>
-        s.recipeName.toLowerCase().includes(q) ||
-        (s.note && s.note.toLowerCase().includes(q))
-    );
+    return sales.filter((s) => {
+      const itemMatch = (s.items || []).some((item) =>
+        item.product_name.toLowerCase().includes(q)
+      );
+      const noteMatch = s.notes && s.notes.toLowerCase().includes(q);
+      return itemMatch || noteMatch;
+    });
   }, [sales, search]);
 
-  const selectedRecipe = useMemo(
-    () => recipes.find((r) => r.id === selectedRecipeId) || recipes[0],
-    [recipes, selectedRecipeId]
+  const selectedProduct = useMemo(
+    () => products.find((p) => p.id === selectedProductId) || products[0] || null,
+    [products, selectedProductId]
   );
 
-  const previewTotal = selectedRecipe ? selectedRecipe.sellPrice * portions : 0;
+  const previewTotal = selectedProduct
+    ? (Number(selectedProduct.selling_price) || 0) * portions
+    : 0;
+
+  const maxWeeklyRevenue = useMemo(
+    () => Math.max(1, ...weeklySeries.map((d) => Number(d.revenue) || 0)),
+    [weeklySeries]
+  );
 
   function openNewSaleModal() {
-    if (recipes.length === 0) {
-      showToast("Belum ada menu yang bisa dijual. Tambahkan menu di halaman Resep.", "info");
+    if (products.length === 0) {
+      showToast(
+        "Belum ada menu aktif. Tambahkan menu di halaman Resep terlebih dahulu.",
+        "info"
+      );
       return;
     }
-    setSelectedRecipeId(recipes[0]?.id || "");
+    setSelectedProductId(products[0]?.id || "");
     setPortions(1);
+    setPaymentMethod("cash");
     setNote("");
+    setSubmitError("");
     setModalOpen(true);
   }
 
-  function handleSubmit(e) {
+  async function handleSubmit(e) {
     e.preventDefault();
-    if (!selectedRecipe) return;
-    addSale({
-      recipeId: selectedRecipe.id,
-      portions,
-      note,
-    });
-    setModalOpen(false);
+    if (!selectedProduct) return;
+
+    const qty = Number(portions);
+    if (!Number.isInteger(qty) || qty <= 0) {
+      setSubmitError("Jumlah porsi harus berupa bilangan bulat lebih dari 0.");
+      return;
+    }
+
+    setSubmitting(true);
+    setSubmitError("");
+    try {
+      const response = await fetch("/api/sales", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          items: [{ product_id: selectedProduct.id, quantity: qty }],
+          payment_method: paymentMethod,
+          notes: note.trim() || null,
+        }),
+      });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        setSubmitError(json.error || "Gagal menyimpan transaksi penjualan.");
+        return;
+      }
+
+      setModalOpen(false);
+      setPortions(1);
+      setNote("");
+      setPaymentMethod("cash");
+      await Promise.all([
+        refreshData(),
+        typeof refreshIngredients === "function"
+          ? refreshIngredients()
+          : Promise.resolve(),
+      ]);
+      showToast(
+        `Penjualan ${selectedProduct.name} (${qty} porsi) berhasil dicatat.`
+      );
+    } catch {
+      setSubmitError("Gagal terhubung ke server. Silakan coba lagi.");
+    } finally {
+      setSubmitting(false);
+    }
   }
 
   return (
@@ -77,14 +215,18 @@ export default function PenjualanPage() {
             Catatan Penjualan
           </h1>
           <p className="mt-1 text-sm text-[#566659]">
-            Catat pesanan pelanggan dengan cepat dan pantau pemasukan harian.
+            Catat pesanan pelanggan dan pantau pemasukan harian secara otomatis.
           </p>
         </div>
         <button
           type="button"
           onClick={openNewSaleModal}
-          disabled={recipes.length === 0}
-          title={recipes.length === 0 ? "Tambahkan menu terlebih dahulu" : undefined}
+          disabled={loading || products.length === 0}
+          title={
+            products.length === 0
+              ? "Tambahkan menu di halaman Resep terlebih dahulu"
+              : undefined
+          }
           className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#405D46] px-4 py-2.5 text-sm font-semibold text-white transition-colors hover:bg-[#334B38] disabled:cursor-not-allowed disabled:opacity-60"
         >
           <Plus className="h-4 w-4" />
@@ -92,29 +234,95 @@ export default function PenjualanPage() {
         </button>
       </header>
 
-      {/* Today's Summary */}
+      {loadError && (
+        <div
+          role="alert"
+          className="flex items-start gap-2 rounded-xl bg-[#D97970]/15 px-3.5 py-2.5 text-sm font-medium text-[#8A2C24]"
+        >
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+          <span>{loadError}</span>
+        </div>
+      )}
+
+      {/* Today's Summary (WIB) */}
       <section className="grid grid-cols-1 gap-4 sm:grid-cols-3">
         <div className="rounded-2xl border border-[#E3E7DE] bg-white p-5">
           <p className="text-sm font-medium text-[#566659]">
             Total Pendapatan Hari Ini
           </p>
           <p className="mt-2 text-2xl font-bold text-[#405D46]">
-            {formatRupiah(todayRevenue)}
+            {formatRupiah(summaryToday.revenue)}
           </p>
         </div>
         <div className="rounded-2xl border border-[#E3E7DE] bg-white p-5">
-          <p className="text-sm font-medium text-[#566659]">Total Transaksi</p>
+          <p className="text-sm font-medium text-[#566659]">
+            Transaksi Hari Ini
+          </p>
           <p className="mt-2 text-2xl font-bold text-[#26352A]">
-            {sales.length} Transaksi
+            {summaryToday.transactions} Transaksi
           </p>
         </div>
         <div className="rounded-2xl border border-[#E3E7DE] bg-white p-5">
-          <p className="text-sm font-medium text-[#566659]">Total Porsi Terjual</p>
+          <p className="text-sm font-medium text-[#566659]">
+            Total Porsi Hari Ini
+          </p>
           <p className="mt-2 text-2xl font-bold text-[#26352A]">
-            {todayPortions} Porsi
+            {summaryToday.portions} Porsi
           </p>
         </div>
       </section>
+
+      {/* Weekly Chart (7 hari terakhir WIB) */}
+      {weeklySeries.length > 0 && (
+        <section className="rounded-2xl border border-[#E3E7DE] bg-white p-5">
+          <div className="mb-4 flex items-center justify-between gap-2">
+            <div>
+              <h2 className="text-base font-semibold text-[#26352A]">
+                Grafik Penjualan 7 Hari Terakhir
+              </h2>
+              <p className="text-xs text-[#566659]">
+                Berdasarkan zona waktu Asia/Jakarta (WIB)
+              </p>
+            </div>
+          </div>
+          <div className="grid grid-cols-7 items-end gap-2 sm:gap-3">
+            {weeklySeries.map((day) => {
+              const pct = Math.round(
+                ((Number(day.revenue) || 0) / maxWeeklyRevenue) * 100
+              );
+              const isToday = day.day === "Hari ini";
+              return (
+                <div
+                  key={day.date}
+                  className="flex flex-col items-center gap-1.5"
+                  title={`${day.day}: ${formatRupiah(day.revenue)} (${day.portions} porsi)`}
+                >
+                  <span className="text-[10px] font-medium text-[#566659]">
+                    {day.revenue > 0 ? `${Math.round(day.revenue / 1000)}rb` : "0"}
+                  </span>
+                  <div className="flex h-28 w-full items-end rounded-lg bg-[#F8F8F3] p-1">
+                    <div
+                      className={`w-full rounded-md transition-all ${
+                        isToday ? "bg-[#405D46]" : "bg-[#64866A]/65"
+                      }`}
+                      style={{ height: `${Math.max(day.revenue > 0 ? 8 : 0, pct)}%` }}
+                    />
+                  </div>
+                  <span
+                    className={`truncate text-[10px] sm:text-xs ${
+                      isToday
+                        ? "font-bold text-[#26352A]"
+                        : "font-medium text-[#566659]"
+                    }`}
+                  >
+                    {day.day}
+                  </span>
+                </div>
+              );
+            })}
+          </div>
+        </section>
+      )}
 
       {/* Search */}
       <div className="relative">
@@ -132,8 +340,28 @@ export default function PenjualanPage() {
         />
       </div>
 
-      {/* Transactions List */}
-      {filteredSales.length === 0 ? (
+      {/* Empty state when no active products */}
+      {!loading && products.length === 0 ? (
+        <div className="rounded-2xl border border-dashed border-[#CBD3C7] bg-white p-8 text-center">
+          <p className="text-base font-semibold text-[#26352A]">
+            Belum ada menu aktif untuk dijual
+          </p>
+          <p className="mt-1 text-sm text-[#566659]">
+            Tambahkan menu dan resep terlebih dahulu agar transaksi bisa dicatat.
+          </p>
+          <Link
+            href="/resep"
+            className="mt-4 inline-flex min-h-[44px] items-center justify-center rounded-xl bg-[#405D46] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#334B38]"
+          >
+            Buka Halaman Resep
+          </Link>
+        </div>
+      ) : loading ? (
+        <div className="flex items-center gap-2 rounded-xl border border-[#E3E7DE] bg-white p-5 text-sm text-[#566659]">
+          <Loader2 className="h-4 w-4 animate-spin" />
+          Memuat data penjualan...
+        </div>
+      ) : filteredSales.length === 0 ? (
         <EmptyState
           icon={ReceiptText}
           title={
@@ -147,20 +375,11 @@ export default function PenjualanPage() {
               : "Catat penjualan pertama hari ini untuk mulai memantau omzet dan pemakaian bahan."
           }
           actionLabel={
-            search.trim()
-              ? "Reset Pencarian"
-              : recipes.length === 0
-                ? "Tambah Menu Dulu"
-                : "Catat Penjualan Baru"
+            search.trim() ? "Reset Pencarian" : "Catat Penjualan Baru"
           }
           onAction={() => {
             if (search.trim()) {
               setSearch("");
-            } else if (recipes.length === 0) {
-              showToast(
-                "Tambahkan menu di halaman Resep sebelum mencatat penjualan.",
-                "info"
-              );
             } else {
               openNewSaleModal();
             }
@@ -168,6 +387,10 @@ export default function PenjualanPage() {
         />
       ) : (
         <>
+          <p className="text-xs text-[#566659]">
+            Setiap transaksi otomatis mengurangi stok bahan baku sesuai resep aktif. Pembatalan transaksi akan tersedia setelah fitur rollback stok diaktifkan.
+          </p>
+
           {/* Mobile Cards */}
           <div className="grid grid-cols-1 gap-3 md:hidden">
             {filteredSales.map((sale) => (
@@ -178,30 +401,27 @@ export default function PenjualanPage() {
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <span className="text-xs font-medium text-[#566659]">
-                      Pukul {sale.time}
+                      {formatSaleTimeWib(sale.sold_at)} WIB
                     </span>
                     <h2 className="mt-0.5 text-base font-semibold text-[#26352A]">
-                      {sale.recipeName}
+                      {summarizeSaleItems(sale)}
                     </h2>
-                    {sale.note && (
-                      <p className="mt-0.5 text-xs text-[#566659]">{sale.note}</p>
+                    {sale.notes && (
+                      <p className="mt-0.5 text-xs text-[#566659]">
+                        {sale.notes}
+                      </p>
                     )}
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => setDeleteTarget(sale)}
-                    aria-label={`Hapus transaksi ${sale.recipeName}`}
-                    className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl text-[#B84A40] hover:bg-[#D97970]/12"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
+                  <span className="rounded-lg bg-[#F8F8F3] px-2 py-1 text-[11px] font-medium text-[#566659]">
+                    {PAYMENT_LABELS[sale.payment_method] || sale.payment_method}
+                  </span>
                 </div>
                 <div className="mt-3 flex items-center justify-between rounded-xl bg-[#F8F8F3] px-3.5 py-2.5 text-sm">
                   <span className="font-medium text-[#26352A]">
-                    {sale.portions} porsi x {formatRupiah(sale.unitPrice)}
+                    {sale.total_portions} porsi
                   </span>
                   <span className="font-bold text-[#405D46]">
-                    {formatRupiah(sale.totalPrice)}
+                    {formatRupiah(sale.total_amount)}
                   </span>
                 </div>
               </article>
@@ -214,42 +434,35 @@ export default function PenjualanPage() {
               <table className="w-full text-left text-sm">
                 <thead className="border-b border-[#E3E7DE] bg-[#F8F8F3] text-xs font-semibold text-[#566659]">
                   <tr>
-                    <th className="px-5 py-3.5">Waktu</th>
+                    <th className="px-5 py-3.5">Waktu (WIB)</th>
                     <th className="px-4 py-3.5">Produk Terjual</th>
                     <th className="px-4 py-3.5">Porsi</th>
+                    <th className="px-4 py-3.5">Pembayaran</th>
                     <th className="px-4 py-3.5">Total Harga</th>
-                    <th className="px-4 py-3.5">Catatan</th>
-                    <th className="px-5 py-3.5 text-right">Aksi</th>
+                    <th className="px-5 py-3.5">Catatan</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-[#E3E7DE]">
                   {filteredSales.map((sale) => (
                     <tr key={sale.id} className="hover:bg-[#F8F8F3]/60">
                       <td className="px-5 py-3.5 font-medium text-[#566659]">
-                        {sale.time}
+                        {formatSaleTimeWib(sale.sold_at)}
                       </td>
                       <td className="px-4 py-3.5 font-semibold text-[#26352A]">
-                        {sale.recipeName}
+                        {summarizeSaleItems(sale)}
                       </td>
                       <td className="px-4 py-3.5 text-[#26352A]">
-                        {sale.portions} porsi
+                        {sale.total_portions} porsi
+                      </td>
+                      <td className="px-4 py-3.5 text-[#566659]">
+                        {PAYMENT_LABELS[sale.payment_method] ||
+                          sale.payment_method}
                       </td>
                       <td className="px-4 py-3.5 font-bold text-[#405D46]">
-                        {formatRupiah(sale.totalPrice)}
+                        {formatRupiah(sale.total_amount)}
                       </td>
-                      <td className="px-4 py-3.5 text-xs text-[#566659]">
-                        {sale.note || "-"}
-                      </td>
-                      <td className="px-5 py-3.5 text-right">
-                        <button
-                          type="button"
-                          onClick={() => setDeleteTarget(sale)}
-                          aria-label={`Hapus transaksi ${sale.recipeName}`}
-                          className="inline-flex h-9 items-center gap-1.5 rounded-lg px-2.5 text-xs font-medium text-[#B84A40] hover:bg-[#D97970]/12"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                          Hapus
-                        </button>
+                      <td className="px-5 py-3.5 text-xs text-[#566659]">
+                        {sale.notes || "-"}
                       </td>
                     </tr>
                   ))}
@@ -263,27 +476,37 @@ export default function PenjualanPage() {
       {/* New Sale Modal (Smartphone-friendly) */}
       <Modal
         open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => !submitting && setModalOpen(false)}
         title="Catat Penjualan Baru"
         subtitle="Pilih menu dan jumlah porsi yang terjual."
       >
         <form onSubmit={handleSubmit} className="space-y-4">
+          {submitError && (
+            <div
+              role="alert"
+              className="flex items-start gap-2 rounded-xl bg-[#D97970]/15 px-3.5 py-2.5 text-xs font-medium text-[#8A2C24]"
+            >
+              <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+              <span>{submitError}</span>
+            </div>
+          )}
+
           <div>
             <label
-              htmlFor="sale-recipe"
+              htmlFor="sale-product"
               className="mb-1.5 block text-sm font-medium text-[#26352A]"
             >
               Pilih Menu
             </label>
             <select
-              id="sale-recipe"
-              value={selectedRecipeId}
-              onChange={(e) => setSelectedRecipeId(e.target.value)}
+              id="sale-product"
+              value={selectedProductId}
+              onChange={(e) => setSelectedProductId(e.target.value)}
               className="min-h-[48px] w-full rounded-xl border border-[#E3E7DE] bg-white px-3.5 py-2.5 text-sm font-medium text-[#26352A] focus:border-[#405D46] focus:outline-none"
             >
-              {recipes.map((rec) => (
-                <option key={rec.id} value={rec.id}>
-                  {rec.name} ({formatRupiah(rec.sellPrice)})
+              {products.map((prod) => (
+                <option key={prod.id} value={prod.id}>
+                  {prod.name} ({formatRupiah(prod.selling_price)})
                 </option>
               ))}
             </select>
@@ -305,9 +528,10 @@ export default function PenjualanPage() {
               <input
                 type="number"
                 min="1"
+                step="1"
                 value={portions}
                 onChange={(e) =>
-                  setPortions(Math.max(1, Number(e.target.value) || 1))
+                  setPortions(Math.max(1, Math.floor(Number(e.target.value)) || 1))
                 }
                 aria-label="Jumlah porsi"
                 className="h-12 flex-1 rounded-xl border border-[#E3E7DE] text-center text-lg font-bold text-[#26352A] focus:border-[#405D46] focus:outline-none"
@@ -321,6 +545,27 @@ export default function PenjualanPage() {
                 <Plus className="h-5 w-5" />
               </button>
             </div>
+          </div>
+
+          <div>
+            <label
+              htmlFor="sale-payment"
+              className="mb-1.5 block text-sm font-medium text-[#26352A]"
+            >
+              Metode Pembayaran
+            </label>
+            <select
+              id="sale-payment"
+              value={paymentMethod}
+              onChange={(e) => setPaymentMethod(e.target.value)}
+              className="min-h-[44px] w-full rounded-xl border border-[#E3E7DE] bg-white px-3.5 py-2.5 text-sm text-[#26352A] focus:border-[#405D46] focus:outline-none"
+            >
+              {PAYMENT_OPTIONS.map((opt) => (
+                <option key={opt.value} value={opt.value}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
           </div>
 
           <div>
@@ -352,6 +597,7 @@ export default function PenjualanPage() {
           <div className="flex flex-col-reverse gap-2 pt-1 sm:flex-row sm:justify-end">
             <button
               type="button"
+              disabled={submitting}
               onClick={() => setModalOpen(false)}
               className="min-h-[44px] rounded-xl border border-[#E3E7DE] bg-white px-4 py-2.5 text-sm font-medium text-[#26352A] hover:bg-[#F8F8F3]"
             >
@@ -359,29 +605,21 @@ export default function PenjualanPage() {
             </button>
             <button
               type="submit"
-              disabled={!selectedRecipe}
-              className="min-h-[44px] rounded-xl bg-[#405D46] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#334B38] disabled:cursor-not-allowed disabled:opacity-60"
+              disabled={!selectedProduct || submitting}
+              className="inline-flex min-h-[44px] items-center justify-center gap-2 rounded-xl bg-[#405D46] px-5 py-2.5 text-sm font-semibold text-white hover:bg-[#334B38] disabled:cursor-not-allowed disabled:opacity-60"
             >
-              Simpan Transaksi
+              {submitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                  Menyimpan...
+                </>
+              ) : (
+                "Simpan Transaksi"
+              )}
             </button>
           </div>
         </form>
       </Modal>
-
-      {/* Confirm Delete */}
-      <ConfirmDialog
-        open={Boolean(deleteTarget)}
-        onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (deleteTarget) deleteSale(deleteTarget.id);
-        }}
-        title="Hapus Transaksi"
-        description={
-          deleteTarget
-            ? `Hapus catatan penjualan ${deleteTarget.recipeName} (${deleteTarget.portions} porsi)?`
-            : ""
-        }
-      />
     </div>
   );
 }
