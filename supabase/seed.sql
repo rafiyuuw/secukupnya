@@ -10,7 +10,7 @@
 
 DO $$
 DECLARE
-  v_owner_id UUID := '<YOUR_AUTH_USER_UUID>'; -- <-- REPLACE BEFORE RUNNING
+  v_owner_id UUID := '72a73f55-a1c5-4cc5-88f0-5196775f9469'; -- <-- REPLACE BEFORE RUNNING
   v_business_id UUID;
 
   -- Raw materials (synced with src/data/mockData.js)
