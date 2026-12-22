@@ -16,10 +16,17 @@ export async function getAuthContext() {
   } = await supabase.auth.getUser();
 
   if (userError || !user) {
-    return { supabase, user: null, businessId: null, role: null, businessName: null };
+    return {
+      supabase,
+      user: null,
+      businessId: null,
+      role: null,
+      businessName: null,
+      membershipError: null,
+    };
   }
 
-  const { data: membership } = await supabase
+  const { data: membership, error: membershipError } = await supabase
     .from("business_members")
     .select("business_id, role, businesses(name)")
     .eq("user_id", user.id)
@@ -27,11 +34,21 @@ export async function getAuthContext() {
     .limit(1)
     .maybeSingle();
 
+  if (membershipError) {
+    console.error(
+      "[auth/context] business membership",
+      membershipError.code,
+      membershipError.message,
+      membershipError.details || ""
+    );
+  }
+
   return {
     supabase,
     user,
     businessId: membership?.business_id || null,
     role: membership?.role || null,
     businessName: membership?.businesses?.name || null,
+    membershipError: membershipError || null,
   };
 }

@@ -30,6 +30,15 @@ export async function POST(request) {
   });
 
   if (signInError) {
+    if (
+      signInError.code === "email_not_confirmed" ||
+      /email not confirmed/i.test(signInError.message || "")
+    ) {
+      return jsonError(
+        "Email belum dikonfirmasi. Silakan cek email atau konfirmasi akun terlebih dahulu.",
+        403
+      );
+    }
     return jsonError("Email atau kata sandi salah.", 401);
   }
 

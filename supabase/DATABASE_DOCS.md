@@ -44,7 +44,7 @@ erDiagram
 
 ## 3. File Migration
 
-Jalankan **berurutan** dari 001 sampai 007:
+Jalankan **berurutan** dari 001 sampai 008:
 
 1. `supabase/migrations/001_core_businesses.sql`
 2. `supabase/migrations/002_inventory_and_recipes.sql`
@@ -52,7 +52,8 @@ Jalankan **berurutan** dari 001 sampai 007:
 4. `supabase/migrations/004_agent_tables.sql`
 5. `supabase/migrations/005_rls_and_helpers.sql`
 6. `supabase/migrations/006_record_sale_rpc.sql`
-7. `supabase/migrations/007_stock_crud_rpc.sql` (additive: arsip bahan, arah pergerakan stok, RPC CRUD stok)
+7. `supabase/migrations/007_raw_materials_sync.sql` (sinkronisasi `raw_materials` dan RPC pembuatan bahan)
+8. `supabase/migrations/008_stock_crud_rpc.sql` (additive: arsip bahan, arah pergerakan stok, RPC CRUD stok)
 
 ### Catatan Migration 007 (Stock CRUD)
 

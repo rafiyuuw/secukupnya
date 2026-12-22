@@ -12,6 +12,10 @@ export async function PATCH(request, { params }) {
     return jsonError("Silakan masuk terlebih dahulu.", 401);
   }
 
+  if (ctx.membershipError) {
+    return jsonError("Gagal memuat data keanggotaan usaha. Silakan coba lagi.", 500);
+  }
+
   if (!ctx.businessId) {
     return jsonError("Data usaha belum tersedia untuk akun ini.", 403);
   }
@@ -60,6 +64,10 @@ export async function DELETE(_request, { params }) {
 
   if (!ctx.user) {
     return jsonError("Silakan masuk terlebih dahulu.", 401);
+  }
+
+  if (ctx.membershipError) {
+    return jsonError("Gagal memuat data keanggotaan usaha. Silakan coba lagi.", 500);
   }
 
   if (!ctx.businessId) {

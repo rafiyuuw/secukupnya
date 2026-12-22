@@ -1,6 +1,7 @@
 import { cookies } from "next/headers";
 import { createClient } from "@/utils/supabase/server";
 import { jsonError, jsonOk } from "@/lib/server/http";
+import { ensureBusiness } from "@/lib/server/business";
 
 export async function POST(request) {
   let body;
@@ -55,10 +56,7 @@ export async function POST(request) {
 
   const user = data.user;
   if (user) {
-    const { error: businessError } = await supabase.from("businesses").insert({
-      name: businessName || "Usaha Saya",
-      owner_id: user.id,
-    });
+    const businessError = await ensureBusiness(supabase, user);
     if (businessError) {
       console.error("[auth/signup] business", businessError.code, businessError.message);
       return jsonError(

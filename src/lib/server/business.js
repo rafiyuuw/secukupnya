@@ -11,7 +11,15 @@ export async function ensureBusiness(supabase, user) {
     .limit(1)
     .maybeSingle();
 
-  if (membershipError) return membershipError;
+  if (membershipError) {
+    console.error(
+      "[business/ensure] membership lookup",
+      membershipError.code,
+      membershipError.message,
+      membershipError.details || ""
+    );
+    return membershipError;
+  }
   if (membership) return null;
 
   const metaName = user.user_metadata?.business_name;
@@ -23,5 +31,40 @@ export async function ensureBusiness(supabase, user) {
     owner_id: user.id,
   });
 
-  return insertError;
+  if (insertError) {
+    console.error(
+      "[business/ensure] business insert",
+      insertError.code,
+      insertError.message,
+      insertError.details || ""
+    );
+    return insertError;
+  }
+
+  const { data: createdMembership, error: verificationError } = await supabase
+    .from("business_members")
+    .select("business_id")
+    .eq("user_id", user.id)
+    .limit(1)
+    .maybeSingle();
+
+  if (verificationError) {
+    console.error(
+      "[business/ensure] membership verification",
+      verificationError.code,
+      verificationError.message,
+      verificationError.details || ""
+    );
+    return verificationError;
+  }
+
+  if (!createdMembership) {
+    const triggerError = new Error(
+      "Data keanggotaan usaha tidak terbentuk setelah pembuatan usaha."
+    );
+    console.error("[business/ensure] membership verification", triggerError.message);
+    return triggerError;
+  }
+
+  return null;
 }
