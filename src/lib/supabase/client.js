@@ -9,7 +9,7 @@ const { createClient } = require('@supabase/supabase-js');
 // These are intended for server-side/route-handler use only
 
 const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+const supabaseAnonKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY || process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
 const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY;
 
 /**
@@ -28,7 +28,7 @@ function validateEnvironment(requireServiceKey = false) {
   }
 
   if (!supabaseAnonKey) {
-    missing.push('NEXT_PUBLIC_SUPABASE_ANON_KEY');
+    missing.push('NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY (or NEXT_PUBLIC_SUPABASE_ANON_KEY)');
   }
 
   if (requireServiceKey && !supabaseServiceKey) {
