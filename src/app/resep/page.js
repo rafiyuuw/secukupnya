@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect, useCallback } from "react";
 import {
   Plus,
   Search,
@@ -13,14 +13,12 @@ import {
   AlertTriangle,
   CheckCircle2,
   X,
+  Check,
 } from "lucide-react";
 import { useSecukupnya } from "@/context/SecukupnyaContext";
 import { RECIPE_CATEGORIES } from "@/data/mockData";
-import {
-  formatRupiah,
-  formatNumber,
-  calculateRecipeCost,
-} from "@/lib/format";
+import { formatRupiah } from "@/lib/format";
+import { ALLOWED_UNITS, formatRecipeQuantity, getRecipeUnitOptions } from "@/lib/formatters";
 import Modal from "@/components/ui/Modal";
 import ConfirmDialog from "@/components/ui/ConfirmDialog";
 import EmptyState from "@/components/ui/EmptyState";
@@ -33,8 +31,6 @@ const TONE_CLASSES = {
   mint: "bg-[#64866A]/10 text-[#405D46]",
 };
 
-const ALLOWED_UNITS = ["kg", "gram", "liter", "ml", "pcs", "ikat"];
-
 const EMPTY_RECIPE_FORM = {
   name: "",
   category: RECIPE_CATEGORIES[0],
@@ -42,15 +38,31 @@ const EMPTY_RECIPE_FORM = {
   description: "",
 };
 
+function mapProduct(product) {
+  const recipe = product.recipe;
+  return {
+    id: product.id,
+    name: product.name,
+    description: product.description || "",
+    sellPrice: Number(product.selling_price) || 0,
+    category: "Menu",
+    tone: "sage",
+    recipeId: recipe?.id || null,
+    servings: Number(recipe?.servings) || 1,
+    ingredients: (recipe?.recipe_ingredients || []).map((item) => ({
+      ingredientId: item.raw_material_id,
+      qty: item.quantity_required === null ? null : Number(item.quantity_required),
+      unit: item.unit,
+    })),
+  };
+}
+
 export default function ResepPage() {
-  const {
-    recipes,
-    ingredients,
-    addRecipe,
-    updateRecipe,
-    deleteRecipe,
-    showToast,
-  } = useSecukupnya();
+  const { showToast } = useSecukupnya();
+  const [recipes, setRecipes] = useState([]);
+  const [ingredients, setIngredients] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState("");
 
   const [search, setSearch] = useState("");
   const [categoryFilter, setCategoryFilter] = useState("Semua");
@@ -58,6 +70,16 @@ export default function ResepPage() {
   const [detailRecipeId, setDetailRecipeId] = useState(null);
   const [newIngId, setNewIngId] = useState("");
   const [newIngQty, setNewIngQty] = useState("");
+  const [newIngUnit, setNewIngUnit] = useState("");
+  const [newIngSecukupnya, setNewIngSecukupnya] = useState(false);
+  const [detailError, setDetailError] = useState("");
+  const [savingIng, setSavingIng] = useState(false);
+
+  // Inline edit state for existing recipe ingredient row
+  const [editingIngId, setEditingIngId] = useState(null);
+  const [editIngQty, setEditIngQty] = useState("");
+  const [editIngUnit, setEditIngUnit] = useState("");
+  const [editIngSecukupnya, setEditIngSecukupnya] = useState(false);
 
   const [formModalOpen, setFormModalOpen] = useState(false);
   const [editingRecipe, setEditingRecipe] = useState(null);
@@ -73,6 +95,45 @@ export default function ResepPage() {
   const [appliedIngredients, setAppliedIngredients] = useState([]);
 
   const [deleteTarget, setDeleteTarget] = useState(null);
+
+  const calculateCostPerServing = (recipe) =>
+    (recipe.ingredients || []).reduce((sum, item) => {
+      const material = ingredients.find((entry) => entry.id === item.ingredientId);
+      return sum + (Number(material?.buyPrice) || 0) * (Number(item.qty) || 0);
+    }, 0) / Math.max(1, Number(recipe.servings) || 1);
+
+  const refreshData = useCallback(async () => {
+    setLoading(true);
+    try {
+      const [productsRes, materialsRes] = await Promise.all([
+        fetch("/api/products", { cache: "no-store" }),
+        fetch("/api/raw-materials", { cache: "no-store" }),
+      ]);
+      const [productsJson, materialsJson] = await Promise.all([
+        productsRes.json().catch(() => ({})),
+        materialsRes.json().catch(() => ({})),
+      ]);
+      if (!productsRes.ok) throw new Error(productsJson.error || "Gagal memuat menu.");
+      if (!materialsRes.ok) throw new Error(materialsJson.error || "Gagal memuat bahan baku.");
+      setRecipes((productsJson.products || []).map(mapProduct));
+      setIngredients(materialsJson.materials || []);
+      setLoadError("");
+    } catch (error) {
+      setLoadError(error.message || "Gagal memuat data resep.");
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    let cancelled = false;
+    async function load() {
+      await Promise.resolve();
+      if (!cancelled) await refreshData();
+    }
+    load();
+    return () => { cancelled = true; };
+  }, [refreshData]);
 
   const filteredRecipes = useMemo(() => {
     return recipes.filter((rec) => {
@@ -124,9 +185,34 @@ export default function ResepPage() {
     setDetailRecipeId(rec.id);
     setNewIngId(ingredients[0]?.id || "");
     setNewIngQty("");
+    setNewIngUnit(getRecipeUnitOptions(ingredients[0]?.unit || "pcs").defaultUnit);
+    setNewIngSecukupnya(false);
+    setDetailError("");
+    setEditingIngId(null);
+    setEditIngQty("");
+    setEditIngUnit("");
+    setEditIngSecukupnya(false);
   }
 
-  function handleSaveRecipe(e) {
+  function startEditIngredientRow(item) {
+    const material = ingredients.find((i) => i.id === item.ingredientId);
+    const unitOptions = getRecipeUnitOptions(material?.unit || item.unit || "pcs");
+    const isSecukupnya = item.qty === null || item.qty === undefined;
+    setEditingIngId(item.ingredientId);
+    setEditIngQty(isSecukupnya ? "" : String(item.qty));
+    setEditIngUnit(item.unit || unitOptions.defaultUnit);
+    setEditIngSecukupnya(isSecukupnya);
+    setDetailError("");
+  }
+
+  function cancelEditIngredientRow() {
+    setEditingIngId(null);
+    setEditIngQty("");
+    setEditIngUnit("");
+    setEditIngSecukupnya(false);
+  }
+
+  async function handleSaveRecipe(e) {
     e.preventDefault();
     if (!recipeForm.name.trim()) {
       setFormError("Nama menu wajib diisi.");
@@ -139,18 +225,24 @@ export default function ResepPage() {
 
     const payload = {
       name: recipeForm.name.trim(),
-      category: recipeForm.category,
-      sellPrice: Number(recipeForm.sellPrice),
+      selling_price: Number(recipeForm.sellPrice),
       description: recipeForm.description.trim(),
-      tone: editingRecipe?.tone || "sage",
     };
-
-    if (editingRecipe) {
-      updateRecipe(editingRecipe.id, payload);
-    } else {
-      addRecipe({ ...payload, ingredients: appliedIngredients });
+    try {
+      const recipePayload = { servings: 1, ingredients: appliedIngredients };
+      const response = await fetch(editingRecipe ? `/api/products/${editingRecipe.id}` : "/api/products", {
+        method: editingRecipe ? "PATCH" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(editingRecipe ? payload : { ...payload, recipe: recipePayload }),
+      });
+      const json = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(json.error || "Gagal menyimpan menu.");
+      await refreshData();
+      showToast(editingRecipe ? "Menu diperbarui." : "Menu berhasil ditambahkan.");
+      setFormModalOpen(false);
+    } catch (error) {
+      setFormError(error.message || "Gagal menyimpan menu.");
     }
-    setFormModalOpen(false);
   }
 
   async function handleAnalyzeRecipeWithAi() {
@@ -208,7 +300,6 @@ export default function ResepPage() {
   function handleApplyAiPreview() {
     if (!aiPreview) return;
 
-    const servings = Math.max(1, Number(aiPreview.servings) || 1);
     setRecipeForm((prev) => ({
       ...prev,
       name: aiPreview.product_name || prev.name,
@@ -228,19 +319,17 @@ export default function ResepPage() {
         item.quantity_required !== null && item.quantity_required !== ""
           ? Number(item.quantity_required)
           : null;
-      if (item.matched_material_id && qty && qty > 0) {
-        const perServing = Number((qty / servings).toFixed(3));
+      if (item.matched_material_id && (qty === null || qty > 0)) {
         const existingIdx = mapped.findIndex(
-          (m) => m.ingredientId === item.matched_material_id
+          (m) => m.raw_material_id === item.matched_material_id
         );
         if (existingIdx >= 0) {
-          mapped[existingIdx].qty = Number(
-            (mapped[existingIdx].qty + perServing).toFixed(3)
-          );
+          if (qty !== null) mapped[existingIdx].quantity_required = Number((mapped[existingIdx].quantity_required + qty).toFixed(3));
         } else {
           mapped.push({
-            ingredientId: item.matched_material_id,
-            qty: perServing,
+            raw_material_id: item.matched_material_id,
+            quantity_required: qty,
+            unit: item.unit,
           });
         }
       } else {
@@ -264,42 +353,142 @@ export default function ResepPage() {
     }
   }
 
-  function handleAddIngredientToRecipe(e) {
+  async function saveRecipeIngredients(nextIngredients) {
+    if (!detailRecipe) throw new Error("Menu tidak ditemukan.");
+    const isCreate = !detailRecipe.recipeId;
+    const endpoint = isCreate
+      ? "/api/recipes"
+      : `/api/recipes/${detailRecipe.recipeId}`;
+    const payload = isCreate
+      ? {
+          product_id: detailRecipe.id,
+          servings: detailRecipe.servings || 1,
+          ingredients: nextIngredients,
+        }
+      : {
+          servings: detailRecipe.servings || 1,
+          ingredients: nextIngredients,
+        };
+    const response = await fetch(endpoint, {
+      method: isCreate ? "POST" : "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    const json = await response.json().catch(() => ({}));
+    if (!response.ok) throw new Error(json.error || "Gagal menyimpan bahan resep.");
+    await refreshData();
+  }
+
+  async function handleSaveEditIngredientRow(ingredientId) {
+    if (!detailRecipe) return;
+    setDetailError("");
+    const parsedQty = Number(String(editIngQty).replace(",", "."));
+    if (!editIngSecukupnya && (!String(editIngQty).trim() || !Number.isFinite(parsedQty) || parsedQty <= 0)) {
+      setDetailError("Takaran bahan harus berupa angka lebih dari 0, atau centang Secukupnya.");
+      return;
+    }
+
+    const updatedIngredients = (detailRecipe.ingredients || []).map((item) =>
+      item.ingredientId === ingredientId
+        ? {
+            raw_material_id: item.ingredientId,
+            quantity_required: editIngSecukupnya ? null : parsedQty,
+            unit: editIngUnit,
+          }
+        : {
+            raw_material_id: item.ingredientId,
+            quantity_required: item.qty,
+            unit: item.unit,
+          }
+    );
+
+    setSavingIng(true);
+    try {
+      await saveRecipeIngredients(updatedIngredients);
+      cancelEditIngredientRow();
+      showToast("Takaran bahan berhasil diperbarui.");
+    } catch (error) {
+      setDetailError(error.message || "Gagal memperbarui bahan resep.");
+      showToast(error.message || "Gagal memperbarui bahan resep.", "error");
+    } finally {
+      setSavingIng(false);
+    }
+  }
+
+  async function handleAddIngredientToRecipe(e) {
     e.preventDefault();
+    setDetailError("");
     const ingredientId = newIngId || ingredients[0]?.id || "";
     if (!detailRecipe) return;
     if (!ingredientId) {
+      setDetailError("Tambahkan bahan baku terlebih dahulu di halaman Stok.");
       showToast("Tambahkan bahan baku terlebih dahulu di halaman Stok", "info");
       return;
     }
-    const qty = Number(newIngQty);
-    if (!qty || qty <= 0) {
-      showToast("Jumlah kebutuhan bahan harus lebih dari 0", "info");
+    const qty = Number(String(newIngQty).replace(",", "."));
+    if (!newIngSecukupnya && (!String(newIngQty).trim() || !Number.isFinite(qty) || qty <= 0)) {
+      setDetailError("Jumlah kebutuhan bahan harus lebih dari 0, atau centang Secukupnya.");
       return;
     }
 
-    const existing = detailRecipe.ingredients || [];
+    const existing = (detailRecipe.ingredients || []).map((item) => ({
+      raw_material_id: item.ingredientId,
+      quantity_required: item.qty,
+      unit: item.unit,
+    }));
     const alreadyExists = existing.some(
-      (item) => item.ingredientId === ingredientId
+      (item) => item.raw_material_id === ingredientId
     );
-    const updatedIngredients = alreadyExists
-      ? existing.map((item) =>
-          item.ingredientId === ingredientId
-            ? { ...item, qty: Number((item.qty + qty).toFixed(3)) }
-            : item
-        )
-      : [...existing, { ingredientId, qty }];
+    if (alreadyExists) {
+      setDetailError("Bahan ini sudah ada di komposisi resep. Gunakan tombol Edit pada baris bahan tersebut untuk mengubah takarannya.");
+      return;
+    }
 
-    updateRecipe(detailRecipe.id, { ingredients: updatedIngredients });
-    setNewIngQty("");
+    const updatedIngredients = [
+      ...existing,
+      {
+        raw_material_id: ingredientId,
+        quantity_required: newIngSecukupnya ? null : qty,
+        unit: newIngUnit,
+      },
+    ];
+    setSavingIng(true);
+    try {
+      await saveRecipeIngredients(updatedIngredients);
+      setNewIngQty("");
+      setNewIngSecukupnya(false);
+      showToast("Bahan resep disimpan.");
+    } catch (error) {
+      setDetailError(error.message || "Gagal menyimpan bahan resep.");
+      showToast(error.message || "Gagal menyimpan bahan resep.", "error");
+    } finally {
+      setSavingIng(false);
+    }
   }
 
-  function handleRemoveIngredientFromRecipe(ingredientId) {
+  async function handleRemoveIngredientFromRecipe(ingredientId) {
     if (!detailRecipe) return;
+    setDetailError("");
     const updatedIngredients = (detailRecipe.ingredients || []).filter(
       (item) => item.ingredientId !== ingredientId
     );
-    updateRecipe(detailRecipe.id, { ingredients: updatedIngredients });
+    setSavingIng(true);
+    try {
+      await saveRecipeIngredients(
+        updatedIngredients.map((item) => ({
+          raw_material_id: item.ingredientId,
+          quantity_required: item.qty,
+          unit: item.unit,
+        }))
+      );
+      if (editingIngId === ingredientId) cancelEditIngredientRow();
+      showToast("Bahan dihapus dari resep.");
+    } catch (error) {
+      setDetailError(error.message || "Gagal menghapus bahan resep.");
+      showToast(error.message || "Gagal menghapus bahan resep.", "error");
+    } finally {
+      setSavingIng(false);
+    }
   }
 
   return (
@@ -355,8 +544,16 @@ export default function ResepPage() {
         </select>
       </div>
 
+      {loadError && (
+        <div className="rounded-xl bg-[#D97970]/15 px-3.5 py-2.5 text-sm font-medium text-[#8A2C24]" role="alert">
+          {loadError}
+        </div>
+      )}
+
       {/* Menu Cards */}
-      {filteredRecipes.length === 0 ? (
+      {loading ? (
+        <div className="flex items-center gap-2 rounded-xl border border-[#E3E7DE] bg-white p-5 text-sm text-[#566659]"><Loader2 className="h-4 w-4 animate-spin" /> Memuat menu dan resep...</div>
+      ) : filteredRecipes.length === 0 ? (
         <EmptyState
           icon={UtensilsCrossed}
           title="Menu belum tersedia"
@@ -378,7 +575,7 @@ export default function ResepPage() {
       ) : (
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {filteredRecipes.map((rec) => {
-            const cost = calculateRecipeCost(rec, ingredients);
+            const cost = calculateCostPerServing(rec);
             const profit = rec.sellPrice - cost;
             const marginPct =
               rec.sellPrice > 0 ? Math.round((profit / rec.sellPrice) * 100) : 0;
@@ -482,7 +679,7 @@ export default function ResepPage() {
               <div>
                 <span className="text-xs text-[#566659]">Modal/Porsi</span>
                 <p className="text-sm font-bold text-[#26352A] sm:text-base">
-                  {formatRupiah(calculateRecipeCost(detailRecipe, ingredients))}
+                  {formatRupiah(calculateCostPerServing(detailRecipe))}
                 </p>
               </div>
               <div>
@@ -490,11 +687,21 @@ export default function ResepPage() {
                 <p className="text-sm font-bold text-[#405D46] sm:text-base">
                   {formatRupiah(
                     detailRecipe.sellPrice -
-                      calculateRecipeCost(detailRecipe, ingredients)
+                      calculateCostPerServing(detailRecipe)
                   )}
                 </p>
               </div>
             </div>
+
+            {detailError && (
+              <div
+                role="alert"
+                className="flex items-start gap-2 rounded-xl bg-[#D97970]/15 px-3.5 py-2.5 text-xs font-medium text-[#8A2C24]"
+              >
+                <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                <span>{detailError}</span>
+              </div>
+            )}
 
             <div>
               <h3 className="mb-2.5 text-sm font-semibold text-[#26352A]">
@@ -509,7 +716,97 @@ export default function ResepPage() {
                   {detailRecipe.ingredients.map((item) => {
                     const ing = ingredients.find((i) => i.id === item.ingredientId);
                     if (!ing) return null;
-                    const itemCost = ing.buyPrice * item.qty;
+                    const itemCost =
+                      ((Number(ing.buyPrice) || 0) * (Number(item.qty) || 0)) /
+                      Math.max(1, Number(detailRecipe.servings) || 1);
+                    const isEditingRow = editingIngId === item.ingredientId;
+                    const unitOptions = getRecipeUnitOptions(ing.unit || "pcs");
+
+                    if (isEditingRow) {
+                      return (
+                        <li
+                          key={item.ingredientId}
+                          className="space-y-2.5 bg-[#F8F8F3]/80 px-4 py-3 text-sm"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <p className="font-semibold text-[#26352A]">{ing.name}</p>
+                            <span className="text-xs text-[#566659]">
+                              Stok: {ing.unit}
+                            </span>
+                          </div>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <input
+                              type="number"
+                              step="any"
+                              min="0"
+                              value={editIngQty}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setEditIngQty(val);
+                                if (val.trim() !== "") setEditIngSecukupnya(false);
+                              }}
+                              disabled={editIngSecukupnya}
+                              placeholder={editIngSecukupnya ? "Secukupnya" : "Takaran"}
+                              aria-label={`Edit takaran ${ing.name}`}
+                              className="min-h-[40px] w-28 flex-1 rounded-lg border border-[#E3E7DE] bg-white px-2.5 py-1.5 text-sm text-[#26352A] focus:border-[#405D46] focus:outline-none disabled:bg-[#E3E7DE]/40"
+                            />
+                            {unitOptions.options.length > 1 ? (
+                              <select
+                                value={editIngUnit}
+                                onChange={(e) => setEditIngUnit(e.target.value)}
+                                aria-label={`Edit satuan ${ing.name}`}
+                                className="min-h-[40px] rounded-lg border border-[#E3E7DE] bg-white px-2.5 text-sm text-[#26352A] focus:border-[#405D46] focus:outline-none"
+                              >
+                                {unitOptions.options.map((option) => (
+                                  <option key={option.value} value={option.value}>
+                                    {option.label}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <span className="inline-flex min-h-[40px] items-center rounded-lg border border-[#E3E7DE] bg-white px-3 text-sm text-[#566659]">
+                                {unitOptions.defaultUnit}
+                              </span>
+                            )}
+                            <label className="inline-flex min-h-[40px] items-center gap-1.5 text-xs text-[#566659]">
+                              <input
+                                type="checkbox"
+                                checked={editIngSecukupnya}
+                                onChange={(e) => {
+                                  const checked = e.target.checked;
+                                  setEditIngSecukupnya(checked);
+                                  if (checked) setEditIngQty("");
+                                }}
+                              />
+                              Secukupnya
+                            </label>
+                            <div className="ml-auto flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                disabled={savingIng}
+                                onClick={() => handleSaveEditIngredientRow(item.ingredientId)}
+                                aria-label={`Simpan ${ing.name}`}
+                                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg bg-[#405D46] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[#334B38] disabled:opacity-60"
+                              >
+                                <Check className="h-3.5 w-3.5" />
+                                Simpan
+                              </button>
+                              <button
+                                type="button"
+                                disabled={savingIng}
+                                onClick={cancelEditIngredientRow}
+                                aria-label={`Batal edit ${ing.name}`}
+                                className="inline-flex min-h-[38px] items-center gap-1 rounded-lg border border-[#E3E7DE] bg-white px-3 py-1.5 text-xs font-medium text-[#566659] hover:bg-[#F8F8F3]"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                                Batal
+                              </button>
+                            </div>
+                          </div>
+                        </li>
+                      );
+                    }
+
                     return (
                       <li
                         key={item.ingredientId}
@@ -518,19 +815,31 @@ export default function ResepPage() {
                         <div>
                           <p className="font-medium text-[#26352A]">{ing.name}</p>
                           <p className="text-xs text-[#566659]">
-                            {formatNumber(item.qty)} {ing.unit} ({formatRupiah(itemCost)})
+                            {formatRecipeQuantity(item.qty, item.unit)} ({formatRupiah(itemCost)})
                           </p>
                         </div>
-                        <button
-                          type="button"
-                          onClick={() =>
-                            handleRemoveIngredientFromRecipe(item.ingredientId)
-                          }
-                          aria-label={`Hapus ${ing.name} dari resep`}
-                          className="flex h-9 w-9 items-center justify-center rounded-lg text-[#B84A40] hover:bg-[#D97970]/12"
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            disabled={savingIng}
+                            onClick={() => startEditIngredientRow(item)}
+                            aria-label={`Edit ${ing.name} di resep`}
+                            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#405D46] hover:bg-[#64866A]/15"
+                          >
+                            <Pencil className="h-4 w-4" />
+                          </button>
+                          <button
+                            type="button"
+                            disabled={savingIng}
+                            onClick={() =>
+                              handleRemoveIngredientFromRecipe(item.ingredientId)
+                            }
+                            aria-label={`Hapus ${ing.name} dari resep`}
+                            className="flex h-9 w-9 items-center justify-center rounded-lg text-[#B84A40] hover:bg-[#D97970]/12"
+                          >
+                            <Trash2 className="h-4 w-4" />
+                          </button>
+                        </div>
                       </li>
                     );
                   })}
@@ -542,6 +851,7 @@ export default function ResepPage() {
             <form
               onSubmit={handleAddIngredientToRecipe}
               className="rounded-xl border border-[#E3E7DE] bg-[#F8F8F3]/70 p-4"
+              noValidate
             >
               <h3 className="mb-3 text-sm font-semibold text-[#26352A]">
                 Tambah Bahan ke Resep
@@ -552,35 +862,96 @@ export default function ResepPage() {
                   dahulu sebelum menyusun resep.
                 </p>
               ) : (
-                <div className="flex flex-col gap-3 sm:flex-row">
-                  <select
-                    value={newIngId || ingredients[0]?.id || ""}
-                    onChange={(e) => setNewIngId(e.target.value)}
-                    aria-label="Pilih bahan baku"
-                    className="min-h-[44px] flex-1 rounded-xl border border-[#E3E7DE] bg-white px-3 py-2 text-sm text-[#26352A] focus:border-[#405D46] focus:outline-none"
-                  >
-                    {ingredients.map((ing) => (
-                      <option key={ing.id} value={ing.id}>
-                        {ing.name} ({ing.unit})
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="number"
-                    step="0.005"
-                    min="0.001"
-                    value={newIngQty}
-                    onChange={(e) => setNewIngQty(e.target.value)}
-                    placeholder={`Takaran (${ingredients[0]?.unit || "satuan"})`}
-                    aria-label="Takaran per porsi"
-                    className="min-h-[44px] rounded-xl border border-[#E3E7DE] bg-white px-3 py-2 text-sm text-[#26352A] focus:border-[#405D46] focus:outline-none sm:w-44"
-                  />
-                  <button
-                    type="submit"
-                    className="min-h-[44px] rounded-xl bg-[#405D46] px-4 py-2 text-sm font-semibold text-white hover:bg-[#334B38]"
-                  >
-                    Tambahkan
-                  </button>
+                <div className="space-y-3">
+                  {/* Row 1: Ingredient selector full-width */}
+                  <div>
+                    <select
+                      value={newIngId || ingredients[0]?.id || ""}
+                      onChange={(e) => {
+                        const material = ingredients.find(
+                          (item) => item.id === e.target.value
+                        );
+                        setNewIngId(e.target.value);
+                        setNewIngUnit(
+                          getRecipeUnitOptions(material?.unit || "pcs").defaultUnit
+                        );
+                        setDetailError("");
+                      }}
+                      aria-label="Pilih bahan baku"
+                      className="min-h-[44px] w-full rounded-xl border border-[#E3E7DE] bg-white px-3 py-2 text-sm text-[#26352A] focus:border-[#405D46] focus:outline-none"
+                    >
+                      {ingredients.map((ing) => (
+                        <option key={ing.id} value={ing.id}>
+                          {ing.name} ({ing.unit})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  {/* Row 2: Qty + Unit + Secukupnya + Submit (wraps cleanly on small screens) */}
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <input
+                      type="number"
+                      step="any"
+                      min="0"
+                      disabled={newIngSecukupnya}
+                      value={newIngQty}
+                      onChange={(e) => {
+                        const val = e.target.value;
+                        setNewIngQty(val);
+                        if (val.trim() !== "") setNewIngSecukupnya(false);
+                        setDetailError("");
+                      }}
+                      placeholder={newIngSecukupnya ? "Secukupnya" : "Takaran"}
+                      aria-label="Takaran per porsi"
+                      className="min-h-[44px] min-w-[110px] flex-1 rounded-xl border border-[#E3E7DE] bg-white px-3 py-2 text-sm text-[#26352A] focus:border-[#405D46] focus:outline-none disabled:bg-[#E3E7DE]/40"
+                    />
+                    {(() => {
+                      const material = ingredients.find(
+                        (item) => item.id === (newIngId || ingredients[0]?.id)
+                      );
+                      const unitOptions = getRecipeUnitOptions(
+                        material?.unit || "pcs"
+                      );
+                      return unitOptions.options.length > 1 ? (
+                        <select
+                          value={newIngUnit}
+                          onChange={(e) => setNewIngUnit(e.target.value)}
+                          aria-label="Satuan bahan"
+                          className="min-h-[44px] rounded-xl border border-[#E3E7DE] bg-white px-3 text-sm text-[#26352A] focus:border-[#405D46] focus:outline-none"
+                        >
+                          {unitOptions.options.map((option) => (
+                            <option key={option.value} value={option.value}>
+                              {option.label}
+                            </option>
+                          ))}
+                        </select>
+                      ) : (
+                        <span className="inline-flex min-h-[44px] items-center rounded-xl border border-[#E3E7DE] bg-white px-3 text-sm text-[#566659]">
+                          {unitOptions.defaultUnit}
+                        </span>
+                      );
+                    })()}
+                    <label className="inline-flex min-h-[44px] shrink-0 items-center gap-1.5 text-xs font-medium text-[#566659]">
+                      <input
+                        type="checkbox"
+                        checked={newIngSecukupnya}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setNewIngSecukupnya(checked);
+                          if (checked) setNewIngQty("");
+                        }}
+                      />
+                      Secukupnya
+                    </label>
+                    <button
+                      type="submit"
+                      disabled={savingIng}
+                      className="min-h-[44px] shrink-0 rounded-xl bg-[#405D46] px-5 py-2 text-sm font-semibold text-white hover:bg-[#334B38] disabled:opacity-60"
+                    >
+                      {savingIng ? "Menyimpan..." : "Tambah"}
+                    </button>
+                  </div>
                 </div>
               )}
             </form>
@@ -903,17 +1274,27 @@ export default function ResepPage() {
               )}
 
               {appliedIngredients.length > 0 && (
-                <div className="flex items-center justify-between rounded-xl bg-[#64866A]/15 px-3 py-2 text-xs font-medium text-[#2E4833]">
-                  <span>
-                    {appliedIngredients.length} bahan dari AI siap disimpan bersama menu ini.
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setAppliedIngredients([])}
-                    className="underline hover:no-underline"
-                  >
-                    Reset
-                  </button>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between rounded-xl bg-[#64866A]/15 px-3 py-2 text-xs font-medium text-[#2E4833]">
+                    <span>
+                      {appliedIngredients.length} bahan dari AI siap disimpan bersama menu ini.
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setAppliedIngredients([])}
+                      className="underline hover:no-underline"
+                    >
+                      Reset
+                    </button>
+                  </div>
+                  {appliedIngredients.some((item) => item.quantity_required === null) && (
+                    <p className="flex items-start gap-1.5 rounded-xl bg-[#F3D98B]/30 px-3 py-2 text-[11px] font-medium text-[#5A4407]">
+                      <AlertTriangle className="mt-0.5 h-3.5 w-3.5 shrink-0" />
+                      <span>
+                        Ada bahan bertanda Secukupnya — bahan tersebut belum dihitung ke Estimasi Modal (Rp 0) sampai takarannya diisi.
+                      </span>
+                    </p>
+                  )}
                 </div>
               )}
             </div>
@@ -1030,8 +1411,18 @@ export default function ResepPage() {
       <ConfirmDialog
         open={Boolean(deleteTarget)}
         onClose={() => setDeleteTarget(null)}
-        onConfirm={() => {
-          if (deleteTarget) deleteRecipe(deleteTarget.id);
+        onConfirm={async () => {
+          if (!deleteTarget) return;
+          try {
+            const response = await fetch(`/api/products/${deleteTarget.id}`, { method: "DELETE" });
+            const json = await response.json().catch(() => ({}));
+            if (!response.ok) throw new Error(json.error || "Gagal menghapus menu.");
+            await refreshData();
+            setDeleteTarget(null);
+            showToast("Menu diarsipkan.");
+          } catch (error) {
+            showToast(error.message || "Gagal menghapus menu.", "error");
+          }
         }}
         title="Hapus Menu"
         description={

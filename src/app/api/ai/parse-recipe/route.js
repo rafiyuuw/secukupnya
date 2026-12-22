@@ -5,33 +5,13 @@ import {
   PARSE_RECIPE_SCHEMA,
   buildParseRecipePrompts,
 } from "@/lib/ai/prompts";
+import { isAllowedUnit, normalizeUnit as normalizeRecipeUnit } from "@/lib/formatters";
 import { dbErrorResponse, jsonError, jsonOk } from "@/lib/server/http";
 
-const UNIT_ALIAS_MAP = {
-  kg: "kg",
-  kilo: "kg",
-  kilogram: "kg",
-  g: "gram",
-  gr: "gram",
-  gram: "gram",
-  l: "liter",
-  lt: "liter",
-  ltr: "liter",
-  liter: "liter",
-  ml: "ml",
-  mililiter: "ml",
-  pcs: "pcs",
-  pc: "pcs",
-  ikat: "ikat",
-};
-
 function normalizeUnit(rawUnit, fallbackUnit = "pcs") {
-  const key = String(rawUnit || "")
-    .trim()
-    .toLowerCase()
-    .replace(/\.$/, "");
-  if (UNIT_ALIAS_MAP[key] && ALLOWED_UNITS.includes(UNIT_ALIAS_MAP[key])) {
-    return { unit: UNIT_ALIAS_MAP[key], valid: true };
+  const normalized = normalizeRecipeUnit(rawUnit);
+  if (isAllowedUnit(normalized)) {
+    return { unit: normalized, valid: true };
   }
   const safeFallback = ALLOWED_UNITS.includes(fallbackUnit)
     ? fallbackUnit
