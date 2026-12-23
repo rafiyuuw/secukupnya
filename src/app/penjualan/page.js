@@ -74,29 +74,40 @@ export default function PenjualanPage() {
 
   const refreshData = useCallback(async () => {
     setLoading(true);
+    const errors = [];
     try {
       const [productsRes, salesRes] = await Promise.all([
         fetch("/api/products", { cache: "no-store" }),
         fetch("/api/sales", { cache: "no-store" }),
       ]);
-      const [productsJson, salesJson] = await Promise.all([
-        productsRes.json().catch(() => ({})),
-        salesRes.json().catch(() => ({})),
-      ]);
-      if (!productsRes.ok) {
-        throw new Error(productsJson.error || "Gagal memuat daftar menu.");
-      }
-      if (!salesRes.ok) {
-        throw new Error(salesJson.error || "Gagal memuat data penjualan.");
+
+      try {
+        const productsJson = await productsRes.json();
+        if (!productsRes.ok) {
+          errors.push(productsJson?.error || "Gagal memuat daftar menu.");
+        } else {
+          setProducts(Array.isArray(productsJson?.products) ? productsJson.products : []);
+        }
+      } catch {
+        errors.push("Gagal membaca respons daftar menu dari server.");
       }
 
-      setProducts(productsJson.products || []);
-      setSales(salesJson.sales || []);
-      setSummaryToday(
-        salesJson.summaryToday || { revenue: 0, transactions: 0, portions: 0 }
-      );
-      setWeeklySeries(salesJson.weeklySeries || []);
-      setLoadError("");
+      try {
+        const salesJson = await salesRes.json();
+        if (!salesRes.ok) {
+          errors.push(salesJson?.error || "Gagal memuat data penjualan.");
+        } else {
+          setSales(Array.isArray(salesJson?.sales) ? salesJson.sales : []);
+          setSummaryToday(
+            salesJson?.summaryToday || { revenue: 0, transactions: 0, portions: 0 }
+          );
+          setWeeklySeries(Array.isArray(salesJson?.weeklySeries) ? salesJson.weeklySeries : []);
+        }
+      } catch {
+        errors.push("Gagal membaca respons data penjualan dari server.");
+      }
+
+      setLoadError(errors.join(" "));
     } catch (error) {
       setLoadError(error.message || "Gagal memuat data penjualan.");
     } finally {
